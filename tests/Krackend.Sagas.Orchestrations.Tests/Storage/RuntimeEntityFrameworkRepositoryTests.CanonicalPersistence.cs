@@ -12,6 +12,7 @@ using Krackend.Sagas.Orchestrations.Abstractions.Artifacts;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using NSubstitute;
 
 namespace Krackend.Sagas.Orchestrations.Tests.Storage;
 
@@ -188,6 +189,130 @@ public sealed partial class RuntimeEntityFrameworkRepositoryTests
         Assert.Empty(await db.TaskExecutionAttempts.ToArrayAsync());
         Assert.Empty(await db.TaskDispatches.ToArrayAsync());
         Assert.True(task.Metadata.ContainsKey("Runtime.Transport.Current"));
+    }
+
+    /// <summary>Canonical transport remains queryable before its acknowledged hot-state journal projects to SQL.</summary>
+    [Fact]
+    public async Task UnprojectedCanonicalTransportSupportsPointBatchAndCallbackReads()
+    {
+        var instance = Instance(Id.New(), OrchestrationInstanceStatus.Running, DateTime.UtcNow);
+        var stage = new StageExecution { Id = Id.New(), OrchestrationInstanceId = instance.Id, StageKey = "hot.stage", Order = 1, Status = StageExecutionStatus.Running };
+        var task = new TaskExecution { Id = Id.New(), OrchestrationInstanceId = instance.Id, StageExecutionId = stage.Id, TaskKey = "hot.task", Status = TaskExecutionStatus.WaitingResponse, LastAttemptNumber = 1 };
+        var attempt = new TaskExecutionAttempt { Id = Id.New(), TaskExecutionId = task.Id, AttemptNumber = 1, Status = TaskExecutionStatus.WaitingResponse };
+        var dispatch = new TaskDispatch { Id = Id.New(), TaskExecutionAttemptId = attempt.Id, DispatchType = "Messaging", Destination = "hot.route", DispatchStatus = "WaitingResponse" };
+        attempt.DispatchId = dispatch.Id;
+        var records = new[] { HotRecord(instance, instance.Id), HotRecord(stage, instance.Id), HotRecord(task, instance.Id), HotRecord(attempt, instance.Id), HotRecord(dispatch, instance.Id) };
+        var hot = Substitute.For<IRuntimeHotStateStore>();
+        hot.IsEnabled.Returns(true);
+        hot.TryReadAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(call => Task.FromResult(records.FirstOrDefault(record => record.EntityType == call.ArgAt<string>(0) && record.EntityId == call.ArgAt<string>(1))));
+        hot.ReadByInstanceAsync(Arg.Any<string>(), instance.Id, Arg.Any<CancellationToken>())
+            .Returns(call => Task.FromResult<IReadOnlyCollection<RuntimeHotStateRecord>>(records.Where(record => record.EntityType == call.ArgAt<string>(0)).ToArray()));
+        hot.TryReadByIndexAsync(typeof(TaskDispatch).FullName!, "attempt", attempt.Id.ToString(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<RuntimeHotStateRecord?>(records.Single(record => record.EntityId == dispatch.Id.ToString())));
+        await using var provider = CreateProvider(hotState: hot);
+        using var scope = provider.CreateScope();
+        var attempts = scope.ServiceProvider.GetRequiredService<ITaskExecutionAttemptRepository>();
+        var dispatches = scope.ServiceProvider.GetRequiredService<ITaskDispatchRepository>();
+
+        Assert.Equal(attempt.Id, (await attempts.GetById(attempt.Id)).Id);
+        Assert.Equal(attempt.Id, Assert.Single(await ((ITaskExecutionAttemptBatchReader)attempts).GetByTaskExecutionIds([task.Id])).Id);
+        Assert.Equal(dispatch.Id, (await dispatches.GetById(dispatch.Id)).Id);
+        Assert.Equal(dispatch.Id, Assert.Single(await ((ITaskDispatchBatchReader)dispatches).GetByIds([dispatch.Id])).Id);
+        Assert.Equal(dispatch.Id, Assert.Single(await ((ITaskDispatchBatchReader)dispatches).GetByAttemptIds([attempt.Id])).Id);
+        Assert.Equal(task.Id, (await ((ITaskDispatchExecutionStateReader)dispatches).GetExecutionState(dispatch.Id)).Task.Id);
+        Assert.NotNull(await ((ITaskDispatchCallbackExecutionStateReader)dispatches).GetCallbackExecutionState(dispatch.Id));
+        await Assert.ThrowsAsync<RuntimeStateConflictException>(() => ((ITaskDispatchIdentifiedCallbackExecutionStateReader)dispatches)
+            .GetCallbackExecutionState(Id.New(), task.Id, dispatch.Id));
+        Assert.Empty(await scope.ServiceProvider.GetRequiredService<RuntimeDbContext>().TaskDispatches.ToArrayAsync());
+    }
+
+    /// <summary>Publication updates the entire unprojected graph through the store's fenced commit-and-release boundary.</summary>
+    [Fact]
+    public async Task UnprojectedPublicationCommitsTheWholeWaitingGraphUnderItsLease()
+    {
+        var instance = Instance(Id.New(), OrchestrationInstanceStatus.Running, DateTime.UtcNow);
+        var stage = new StageExecution { Id = Id.New(), OrchestrationInstanceId = instance.Id, StageKey = "hot.stage", Order = 1, Status = StageExecutionStatus.Running };
+        var task = new TaskExecution { Id = Id.New(), OrchestrationInstanceId = instance.Id, StageExecutionId = stage.Id, TaskKey = "hot.task", Status = TaskExecutionStatus.Running, LastAttemptNumber = 1 };
+        var attempt = new TaskExecutionAttempt { Id = Id.New(), TaskExecutionId = task.Id, AttemptNumber = 1, Status = TaskExecutionStatus.Running };
+        var dispatch = new TaskDispatch { Id = Id.New(), TaskExecutionAttemptId = attempt.Id, DispatchType = "Messaging", Destination = "hot.route", DispatchStatus = "Scheduled" };
+        attempt.DispatchId = dispatch.Id;
+        var records = new[] { HotRecord(instance, instance.Id), HotRecord(stage, instance.Id), HotRecord(task, instance.Id), HotRecord(attempt, instance.Id), HotRecord(dispatch, instance.Id) };
+        var hot = Substitute.For<IRuntimeHotStateStore>();
+        hot.IsEnabled.Returns(true);
+        hot.TryReadAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(call => Task.FromResult(records.FirstOrDefault(record => record.EntityType == call.ArgAt<string>(0) && record.EntityId == call.ArgAt<string>(1))));
+        hot.TryAcquireLeaseAsync(instance.Id, Arg.Any<string>(), Arg.Any<TimeSpan>(), Arg.Any<CancellationToken>()).Returns(Task.FromResult(true));
+        IReadOnlyCollection<RuntimeHotStateMutation>? committed = null;
+        hot.CommitAndReleaseAsync(Arg.Any<IReadOnlyCollection<RuntimeHotStateMutation>>(), instance.Id, Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(call => { committed = call.ArgAt<IReadOnlyCollection<RuntimeHotStateMutation>>(0); return Task.FromResult(2L); });
+        await using var provider = CreateProvider(hotState: hot);
+        using var scope = provider.CreateScope();
+        var publication = (ITaskDispatchAwaitedPublicationRepository)scope.ServiceProvider.GetRequiredService<ITaskDispatchRepository>();
+
+        Assert.True(await publication.TryConfirmAwaitedPublication(dispatch.Id, task.Id, attempt.Id, DateTime.UtcNow, DateTime.UtcNow.AddMinutes(1)));
+
+        Assert.NotNull(committed);
+        Assert.Equal(3, committed.Count);
+        Assert.All(committed, mutation => Assert.Equal(instance.Id.ToString(), mutation.InstanceId));
+        var dispatchMutation = Assert.Single(committed.Where(mutation => mutation.EntityType == typeof(TaskDispatch).FullName));
+        using var payload = JsonDocument.Parse(dispatchMutation.Payload);
+        Assert.Equal("WaitingResponse", payload.RootElement.GetProperty("dispatchStatus").GetString());
+        Assert.Empty(await scope.ServiceProvider.GetRequiredService<RuntimeDbContext>().TaskDispatches.ToArrayAsync());
+    }
+
+    /// <summary>An unprojected callback retains its first receipt and only matching cleanup clears the pending payload.</summary>
+    [Fact]
+    public async Task UnprojectedCallbackKeepsItsFirstReceiptUntilMatchingCleanup()
+    {
+        var instance = Instance(Id.New(), OrchestrationInstanceStatus.Running, DateTime.UtcNow);
+        var stage = new StageExecution { Id = Id.New(), OrchestrationInstanceId = instance.Id, StageKey = "hot.stage", Order = 1, Status = StageExecutionStatus.Running };
+        var task = new TaskExecution { Id = Id.New(), OrchestrationInstanceId = instance.Id, StageExecutionId = stage.Id, TaskKey = "hot.task", Status = TaskExecutionStatus.WaitingResponse, LastAttemptNumber = 1 };
+        var attempt = new TaskExecutionAttempt { Id = Id.New(), TaskExecutionId = task.Id, AttemptNumber = 1, Status = TaskExecutionStatus.WaitingResponse };
+        var dispatch = new TaskDispatch { Id = Id.New(), TaskExecutionAttemptId = attempt.Id, DispatchType = "Messaging", Destination = "hot.route", DispatchStatus = "WaitingResponse" };
+        attempt.DispatchId = dispatch.Id;
+        var records = new[] { HotRecord(instance, instance.Id), HotRecord(stage, instance.Id), HotRecord(task, instance.Id), HotRecord(attempt, instance.Id), HotRecord(dispatch, instance.Id) }
+            .ToDictionary(record => record.EntityType + ":" + record.EntityId);
+        var hot = Substitute.For<IRuntimeHotStateStore>();
+        hot.IsEnabled.Returns(true);
+        hot.TryReadAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(call => Task.FromResult(records.GetValueOrDefault(call.ArgAt<string>(0) + ":" + call.ArgAt<string>(1))));
+        hot.TryAcquireLeaseAsync(instance.Id, Arg.Any<string>(), Arg.Any<TimeSpan>(), Arg.Any<CancellationToken>()).Returns(Task.FromResult(true));
+        hot.ReleaseLeaseAsync(instance.Id, Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(Task.CompletedTask);
+        hot.CommitAndReleaseAsync(Arg.Any<IReadOnlyCollection<RuntimeHotStateMutation>>(), instance.Id, Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(call =>
+            {
+                foreach (var mutation in call.ArgAt<IReadOnlyCollection<RuntimeHotStateMutation>>(0))
+                    records[mutation.EntityType + ":" + mutation.EntityId] = new(mutation.EntityType, mutation.EntityId, mutation.InstanceId, mutation.Operation, mutation.Payload, 2);
+                return Task.FromResult(2L);
+            });
+        await using var provider = CreateProvider(hotState: hot);
+        using var scope = provider.CreateScope();
+        var repository = scope.ServiceProvider.GetRequiredService<ITaskDispatchRepository>();
+        var callbacks = (ITaskDispatchCallbackReceiptRepository)repository;
+        var first = await callbacks.TryAcceptCallback(dispatch.Id, "first-receipt", "{\"original\":true}", DateTime.UtcNow);
+        var duplicate = await callbacks.TryAcceptCallback(dispatch.Id, "second-receipt", "{\"replacement\":true}", DateTime.UtcNow);
+        Assert.Equal("first-receipt", first.CallbackReceiptId);
+        Assert.Equal("first-receipt", duplicate.CallbackReceiptId);
+        Assert.Equal("{\"original\":true}", duplicate.PendingCallbackPayload);
+        await callbacks.CompleteCallback(dispatch.Id, "wrong-receipt");
+        Assert.True((await repository.GetById(dispatch.Id)).CallbackPending);
+        await callbacks.CompleteCallback(dispatch.Id, "first-receipt");
+        var completed = await repository.GetById(dispatch.Id);
+        Assert.False(completed.CallbackPending);
+        Assert.Null(completed.PendingCallbackPayload);
+        Assert.Equal("first-receipt", completed.CallbackReceiptId);
+        await hot.Received(2).CommitAndReleaseAsync(Arg.Any<IReadOnlyCollection<RuntimeHotStateMutation>>(), instance.Id, Arg.Any<string>(), Arg.Any<CancellationToken>());
+    }
+
+    private static RuntimeHotStateRecord HotRecord(object entity, Id instanceId)
+    {
+        var payload = JsonSerializer.SerializeToNode(entity, new JsonSerializerOptions(JsonSerializerDefaults.Web))!.AsObject();
+        foreach (var property in entity.GetType().GetProperties())
+            if (property.GetValue(entity) is Id id)
+                payload[JsonNamingPolicy.CamelCase.ConvertName(property.Name)] = id.ToString();
+        return new(entity.GetType().FullName!, entity.GetType().GetProperty("Id")!.GetValue(entity)!.ToString()!,
+            instanceId.ToString(), RuntimeHotStateOperation.Upsert, payload.ToJsonString(), 1);
     }
 
     private static void StoreLegacyTransport(TaskExecution task, TaskExecutionAttempt attempt, TaskDispatch dispatch, bool compressed = false)

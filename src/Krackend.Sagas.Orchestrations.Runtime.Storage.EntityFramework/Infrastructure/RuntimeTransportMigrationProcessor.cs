@@ -41,7 +41,7 @@ internal sealed class RuntimeTransportMigrationProcessor(RuntimeDbContext db, IR
         await db.SaveChangesAsync(cancellationToken);
         if (hotState.IsEnabled)
             foreach (var task in tasks.Where(task => task.Metadata.ContainsKey("Runtime.Transport.LegacyArchive")))
-                await hotState.CommitAsync([RuntimeHotStateEntityCodec.CreateCacheMutation(task)], cancellationToken);
+                await hotState.CacheAsync(RuntimeHotStateEntityCodec.CreateCacheMutation(task), cancellationToken);
         return new(tasks.Length, migratedAttempts, migratedDispatches, archived, unresolved);
     }
 }

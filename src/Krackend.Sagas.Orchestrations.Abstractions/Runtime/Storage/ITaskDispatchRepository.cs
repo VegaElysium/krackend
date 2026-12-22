@@ -70,9 +70,9 @@ public interface ITaskDispatchPublicationStateRepository
 /// <summary>
 /// Confirms the publication of a response-bearing command by conditionally moving
 /// its dispatch, attempt and task to their waiting state in one storage transaction.
-/// This graph does not require the orchestration cursor lease: a concurrent callback
-/// is ordered by the affected row locks and either observes the complete waiting graph
-/// or wins first and makes this confirmation a no-op.
+/// Callers need not hold the orchestration cursor lease. The provider orders a concurrent
+/// callback using relational row locks or a fenced hot-state commit so it observes the
+/// complete waiting graph or wins first and makes confirmation a no-op.
 /// </summary>
 public interface ITaskDispatchAwaitedPublicationRepository
 {
