@@ -11,31 +11,6 @@ namespace Krackend.Sagas.Orchestrations.Runtime.Storage.EntityFramework;
 public sealed class RuntimeEntityFrameworkStorageOptions
 {
     /// <summary>
-    /// Gets or sets whether routine successful lifecycle transitions are retained in
-    /// the execution-transition history. Reactive events are still published and
-    /// failure, retry, timeout, compensation and recovery transitions remain durable.
-    /// Disable this for high-throughput runtimes whose functional state tables are the
-    /// source of truth and which do not require a verbose success audit trail.
-    /// </summary>
-    public bool PersistRoutineExecutionTransitions { get; set; } = true;
-
-    /// <summary>
-    /// Gets or sets whether successful callback outcomes are copied synchronously to
-    /// the attempt and dispatch audit rows. The task execution remains the functional
-    /// source of truth either way; failures and durable callback receipts are always
-    /// persisted on every layer. Disable this for high-throughput runtimes to avoid
-    /// writing the same successful terminal state three times.
-    /// </summary>
-    public bool PersistSuccessfulTransportOutcomes { get; set; } = true;
-
-    /// <summary>
-    /// Gets or sets whether the current attempt and durable dispatch intent are
-    /// embedded in the canonical task row instead of inserted as two additional
-    /// hot-path rows. Failure and recovery state remains durable.
-    /// </summary>
-    public bool EmbedCurrentTransportState { get; set; }
-
-    /// <summary>
     /// Gets or sets whether the opaque orchestration snapshot is compressed in the
     /// database. Existing plain JSON snapshots remain readable. Enable this for
     /// payload-heavy runtimes to avoid rewriting large LOB values on every callback.

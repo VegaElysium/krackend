@@ -149,19 +149,8 @@ internal sealed class TaskAttemptDispatcher : ITaskAttemptDispatcher
             ScheduledOnUtc = scheduledOnUtc.UtcDateTime
         };
 
-        if (_dispatchRepository is IEmbeddedTaskTransportStateRepository
-            {
-                EmbedsCurrentTransportState: true
-            })
-        {
-            // The current task, attempt and dispatch share one durable identity when
-            // storage embeds the transport graph. Callback metadata can therefore
-            // address the task directly and recovery can reconstruct both projections
-            // without relational joins or two extra inserts.
-            attempt.Id = taskExecution.Id;
-            dispatch.Id = taskExecution.Id;
-            dispatch.TaskExecutionAttemptId = taskExecution.Id;
-        }
+        // Attempts and dispatches retain independent identities across every retry,
+        // regardless of a provider's legacy physical representation.
         attempt.DispatchId = dispatch.Id;
         ApplyExecutionPolicySnapshot(taskExecution, attempt, dispatch, executionPolicy.ResolvedPolicy);
 

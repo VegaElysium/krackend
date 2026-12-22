@@ -1,0 +1,73 @@
+{
+  "version": 1,
+  "dependencies": {
+    "net10.0": {
+      "Microsoft.EntityFrameworkCore": {
+        "type": "Direct",
+        "requested": "[10.0.0, )",
+        "resolved": "10.0.0",
+        "contentHash": "hHa2amRjMyBLUH/KTML6FgIAhZ0VFYkhCKwWEax0rO6iNeM1P5MflyeQLE5dniSIOZHc3Oqyv5UIyTFO4e1Auw==",
+        "dependencies": {
+          "Microsoft.EntityFrameworkCore.Abstractions": "10.0.0",
+          "Microsoft.EntityFrameworkCore.Analyzers": "10.0.0"
+        }
+      },
+      "Microsoft.EntityFrameworkCore.Relational": {
+        "type": "Direct",
+        "requested": "[10.0.0, )",
+        "resolved": "10.0.0",
+        "contentHash": "A3MX1ee7RDxWCUdx/KqP+74fbksz0UIhkVZh56YHvbPkEKsffCXgHU3LGkRDwqR/MrBNWLCWC/IVX79tzM30ZA==",
+        "dependencies": {
+          "Microsoft.EntityFrameworkCore": "10.0.0"
+        }
+      },
+      "Mule.DurableActions": {
+        "type": "Direct",
+        "requested": "[2.4.0, )",
+        "resolved": "2.4.0",
+        "contentHash": "nRtUl6nTwvvZEdBSGRW0wI+MGbqj/QhnTmbDhXbDuiuCSu2QPx0aIRZdUBgY4LosDERscR2AN2KbbgchWBaVnA=="
+      },
+      "Mule.DurableActions.EntityFrameworkCore": {
+        "type": "Direct",
+        "requested": "[2.4.0, )",
+        "resolved": "2.4.0",
+        "contentHash": "CxhbNozTe1Zu3756COx8rkjBt0HyyYly/ffVbKEUp+5NW4Qr13zY4zUW6Kh6HPKbv38cC+XjkOHw0Ah2XJ1F7g==",
+        "dependencies": {
+          "Microsoft.EntityFrameworkCore": "8.0.18",
+          "Mule.DurableActions": "2.4.0"
+        }
+      },
+      "Microsoft.EntityFrameworkCore.Abstractions": {
+        "type": "Transitive",
+        "resolved": "10.0.0",
+        "contentHash": "C+TT9k7f1GQ8agOfV512K9iwrzi76RXVSDiLx+iWC9pz3QhEpSF1Dyk+FpVvd8ULQ+rqymfM8KQ7g48ttQVyMg=="
+      },
+      "Microsoft.EntityFrameworkCore.Analyzers": {
+        "type": "Transitive",
+        "resolved": "10.0.0",
+        "contentHash": "TxHQq0kn0tpYs2ljeRl8jtmWk720B0nteqI6mAZM77HWJpYT9Zj8SkkBBlj8K3Yeq18a6NBjz6YutE+shEk4Ag=="
+      },
+      "Ulid": {
+        "type": "Transitive",
+        "resolved": "1.4.1",
+        "contentHash": "V6crLJ8a29raWeNwxYGfH9RTKA3H0nR0D9LAGzN3KtEsbiiaWkUjDor6OT5Oz7pxCK+NaY2hu2FLoYEOa8oCkA=="
+      },
+      "krackend.sagas.orchestrations.abstractions": {
+        "type": "Project",
+        "dependencies": {
+          "Krackend.Sagas.Orchestrations.SchemaRegistry.Abstractions": "[1.0.0, )",
+          "Ulid": "[1.4.1, )"
+        }
+      },
+      "krackend.sagas.orchestrations.runtime": {
+        "type": "Project",
+        "dependencies": {
+          "Krackend.Sagas.Orchestrations.Abstractions": "[1.0.0, )"
+        }
+      },
+      "krackend.sagas.orchestrations.schemaregistry.abstractions": {
+        "type": "Project"
+      }
+    }
+  }
+}

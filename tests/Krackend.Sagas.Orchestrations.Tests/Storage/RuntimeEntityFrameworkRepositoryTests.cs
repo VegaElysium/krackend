@@ -40,13 +40,13 @@ using NSubstitute;
 
 namespace Krackend.Sagas.Orchestrations.Tests.Storage;
 
-public sealed class RuntimeEntityFrameworkRepositoryTests
+/// <summary>Verifies durable runtime storage, compatible reads and consistent operational projections.</summary>
+public sealed partial class RuntimeEntityFrameworkRepositoryTests
 {
     [Fact]
     public async Task CachedExecutionStateReusesTrackedTimeoutActivationEntities()
     {
-        await using var provider = CreateProvider(configureStorage: options =>
-            options.EmbedCurrentTransportState = true);
+        await using var provider = CreateProvider();
         using var scope = provider.CreateScope();
         var services = scope.ServiceProvider;
         var db = services.GetRequiredService<RuntimeDbContext>();
@@ -104,8 +104,8 @@ public sealed class RuntimeEntityFrameworkRepositoryTests
             ScheduledOnUtc = now.AddMinutes(-5),
             SentOnUtc = now.AddMinutes(-5)
         };
-        await services.GetRequiredService<ITaskExecutionAttemptRepository>().Create(attempt);
-        await services.GetRequiredService<ITaskDispatchRepository>().Create(dispatch);
+        StoreLegacyTransport(task, attempt, dispatch);
+        await db.SaveChangesAsync();
 
         db.ChangeTracker.Clear();
         var detachedInstance = await db.OrchestrationInstances.AsNoTracking().SingleAsync(x => x.Id == instance.Id);
