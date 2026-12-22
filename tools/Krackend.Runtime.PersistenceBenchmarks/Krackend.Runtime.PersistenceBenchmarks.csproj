@@ -10,7 +10,6 @@
     <PackageReference Include="SQLitePCLRaw.bundle_e_sqlite3" Version="3.0.5" />
     <ProjectReference Include="../../src/Krackend.Sagas.Orchestrations.Runtime/Krackend.Sagas.Orchestrations.Runtime.csproj" />
     <ProjectReference Include="../../src/Krackend.Sagas.Orchestrations.Runtime.Storage.EntityFramework/Krackend.Sagas.Orchestrations.Runtime.Storage.EntityFramework.csproj" />
-    <Compile Include="../../tests/Krackend.Sagas.Orchestrations.Tests/Runtime/Support/RecordingRemoteCommandDispatcher.cs" Link="Support/RecordingRemoteCommandDispatcher.cs" />
     <Compile Include="../../tests/Krackend.Sagas.Orchestrations.Tests/Runtime/Support/TestIngressConfigurationAccessor.cs" Link="Support/TestIngressConfigurationAccessor.cs" />
   </ItemGroup>
 </Project>

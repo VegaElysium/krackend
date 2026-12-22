@@ -73,7 +73,11 @@ async Task Execute(int iteration, bool record)
         var state = await read.OrchestrationInstances.AsNoTracking().SingleAsync(instance => instance.Id == id);
         outcome = state.Status == OrchestrationInstanceStatus.Completed ? "completed" : "pending";
     }
-    catch (Exception exception) { errorType = exception.GetType().Name; }
+    catch (Exception exception)
+    {
+        if (!record) throw new InvalidOperationException("The synthetic benchmark warmup failed.", exception);
+        errorType = exception.GetType().Name;
+    }
     clock.Stop();
     if (!record)
     {

@@ -16,14 +16,14 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 /// <summary>Runs the actual runtime with a recorded transport and an explicitly selected persistence provider.</summary>
 internal sealed class RuntimeBenchmarkHarness(ServiceProvider provider, IServiceScope scope, Id artifactId) : IDisposable
 {
-    public RecordingRemoteCommandDispatcher Dispatcher => (RecordingRemoteCommandDispatcher)scope.ServiceProvider.GetRequiredService<IRemoteCommandDispatcher>();
+    public BenchmarkCommandDispatcher Dispatcher => (BenchmarkCommandDispatcher)scope.ServiceProvider.GetRequiredService<IRemoteCommandDispatcher>();
 
     public static async Task<RuntimeBenchmarkHarness> CreateAsync(OrchestrationArtifact artifact, Action<IServiceCollection> configure)
     {
         var services = new ServiceCollection();
         services.AddLogging();
         services.AddKrackendOrchestrationsRuntime();
-        services.Replace(ServiceDescriptor.Singleton<IRemoteCommandDispatcher, RecordingRemoteCommandDispatcher>());
+        services.Replace(ServiceDescriptor.Singleton<IRemoteCommandDispatcher, BenchmarkCommandDispatcher>());
         services.Replace(ServiceDescriptor.Scoped<IGetIngressConfigurationByArtifactAccessor, TestIngressConfigurationAccessor>());
         configure(services);
         var provider = services.BuildServiceProvider();
@@ -49,18 +49,26 @@ internal sealed class RuntimeBenchmarkHarness(ServiceProvider provider, IService
         return new(provider, scope, artifactId);
     }
 
-    public Task StartAsync(JsonNode payload, string correlationId) => scope.ServiceProvider.GetRequiredService<ISagaEngine>().StartOrchestrationAsync(new StartIntent
+    public async Task StartAsync(JsonNode payload, string correlationId)
     {
-        ArtifactId = artifactId.ToString(), IngressTransport = IngressTransport.Messaging,
-        MessageMetadata = new OrchestrationMessageMetadata { CorrelationId = correlationId }, Payload = payload
-    });
+        using var activation = provider.CreateScope();
+        await activation.ServiceProvider.GetRequiredService<ISagaEngine>().StartOrchestrationAsync(new StartIntent
+        {
+            ArtifactId = artifactId.ToString(), IngressTransport = IngressTransport.Messaging,
+            MessageMetadata = new OrchestrationMessageMetadata { CorrelationId = correlationId }, Payload = payload
+        });
+    }
 
-    public Task ForwardAsync(RemoteCommand command, JsonNode payload, OrchestrationExecutionResultMetadata result) => scope.ServiceProvider.GetRequiredService<ISagaEngine>().OrchestrateAsync(new ForwardIntent
+    public async Task ForwardAsync(RemoteCommand command, JsonNode payload, OrchestrationExecutionResultMetadata result)
     {
-        ArtifactId = artifactId.ToString(), IngressTransport = IngressTransport.Messaging,
-        MessageMetadata = command.MessageMetadata, PropagationMetadata = command.PropagationMetadata,
-        ExecutionResultMetadata = result, Payload = payload
-    });
+        using var activation = provider.CreateScope();
+        await activation.ServiceProvider.GetRequiredService<ISagaEngine>().OrchestrateAsync(new ForwardIntent
+        {
+            ArtifactId = artifactId.ToString(), IngressTransport = IngressTransport.Messaging,
+            MessageMetadata = command.MessageMetadata, PropagationMetadata = command.PropagationMetadata,
+            ExecutionResultMetadata = result, Payload = payload
+        });
+    }
 
     public void Dispose() { scope.Dispose(); provider.Dispose(); }
 }
