@@ -51,7 +51,8 @@
 })
 
 @section Scripts {
-<script>
+<script type="module">
+import { OrchestrationCatalogLookup } from '@Url.Content("~/_content/Krackend.Sagas.Orchestrations.ControlPlane.WebUI/js/orchestration-catalog-lookup.js")';
 (() => {
     const modalElement = document.getElementById('createOrchestrationModal');
     const modalTitle = document.getElementById('createOrchestrationModal-title');
@@ -180,6 +181,8 @@
         descriptionInput.value = '';
         tagsHiddenInput.value = '';
         tagsHiddenInput.dispatchEvent(new Event('change', { bubbles: true }));
+        domainInput.dispatchEvent(new Event('change'));
+        ownerTeamTextInput.dispatchEvent(new Event('change'));
         modalElement.open?.(opener);
     }
 
@@ -202,6 +205,8 @@
         descriptionInput.value = card.getAttribute('data-orchestration-description') || '';
         tagsHiddenInput.value = normalize(card.getAttribute('data-orchestration-tags'));
         tagsHiddenInput.dispatchEvent(new Event('change', { bubbles: true }));
+        domainInput.dispatchEvent(new Event('change'));
+        ownerTeamTextInput.dispatchEvent(new Event('change'));
         modalElement.open?.(opener);
     }
 
@@ -233,129 +238,20 @@
         </text>
     }
 
-    const domainSuggestions = document.getElementById(domainInput.getAttribute('data-domain-suggestions-container') || '');
-    const teamSuggestions = document.getElementById(ownerTeamTextInput.getAttribute('data-team-suggestions-container') || '');
-    if (!domainSuggestions || !teamSuggestions) {
-        return;
-    }
-
-    const escapeHtml = (value) => (value || '')
-        .replace(/&/g, '&amp;')
-        .replace(/</g, '&lt;')
-        .replace(/>/g, '&gt;')
-        .replace(/"/g, '&quot;')
-        .replace(/'/g, '&#39;');
-
-    const hideSuggestions = () => {
-        domainSuggestions.classList.add('d-none');
-        domainSuggestions.innerHTML = '';
+    const initializeLookup = (input, idInput, containerId, errorId, handler) => {
+        const suggestions = document.getElementById(containerId);
+        if (!suggestions) return;
+        new OrchestrationCatalogLookup({
+            input, idInput, suggestions, error: document.getElementById(errorId),
+            loadRows: async term => {
+                const response = await fetch(`${window.location.pathname}?handler=${handler}&term=${encodeURIComponent(term)}`);
+                if (!response.ok) throw new Error('Catalog suggestions unavailable');
+                return response.json();
+            }
+        });
     };
-
-    const renderSuggestions = (rows) => {
-        if (!rows.length) {
-            hideSuggestions();
-            return;
-        }
-
-        domainSuggestions.innerHTML = rows.map(x => `
-            <button type="button" class="od-autocomplete-item"
-                data-id="${escapeHtml(x.id)}"
-                data-value="${escapeHtml(`${x.displayName} (${x.key})`)}">
-                <span class="od-autocomplete-title">${escapeHtml(x.displayName)} (${escapeHtml(x.key)})</span>
-                <span class="od-autocomplete-meta">${escapeHtml(x.description || '')}</span>
-            </button>`).join('');
-        domainSuggestions.classList.remove('d-none');
-    };
-
-    let domainSearchToken = 0;
-    const fetchDomainSuggestions = async () => {
-        const q = domainInput.value.trim();
-        const currentToken = ++domainSearchToken;
-        if (!q) {
-            domainIdInput.value = '';
-            hideSuggestions();
-            return;
-        }
-
-        const url = `${window.location.pathname}?handler=DomainSuggestions&term=${encodeURIComponent(q)}`;
-        try {
-            const response = await fetch(url);
-            if (!response.ok) throw new Error('Domain suggestions unavailable');
-            const rows = await response.json();
-            if (currentToken === domainSearchToken) renderSuggestions(rows);
-        } catch { if (currentToken === domainSearchToken) hideSuggestions(); }
-    };
-
-    domainInput.addEventListener('input', () => {
-        domainIdInput.value = '';
-        fetchDomainSuggestions();
-    });
-
-    domainInput.addEventListener('blur', () => { domainSearchToken++; setTimeout(hideSuggestions, 150); });
-
-    domainSuggestions.addEventListener('click', event => {
-        const item = event.target.closest('.od-autocomplete-item');
-        if (!item) return;
-        domainSearchToken++;
-        domainIdInput.value = item.getAttribute('data-id') || '';
-        domainInput.value = item.getAttribute('data-value') || '';
-        hideSuggestions();
-    });
-
-    const hideTeamSuggestions = () => {
-        teamSuggestions.classList.add('d-none');
-        teamSuggestions.innerHTML = '';
-    };
-
-    const renderTeamSuggestions = (rows) => {
-        if (!rows.length) {
-            hideTeamSuggestions();
-            return;
-        }
-
-        teamSuggestions.innerHTML = rows.map(x => `
-            <button type="button" class="od-autocomplete-item"
-                data-id="${escapeHtml(x.id)}"
-                data-value="${escapeHtml(`${x.displayName} (${x.key})`)}">
-                <span class="od-autocomplete-title">${escapeHtml(x.displayName)} (${escapeHtml(x.key)})</span>
-            </button>`).join('');
-        teamSuggestions.classList.remove('d-none');
-    };
-
-    let teamSearchToken = 0;
-    const fetchTeamSuggestions = async () => {
-        const q = ownerTeamTextInput.value.trim();
-        const currentToken = ++teamSearchToken;
-        if (!q) {
-            ownerTeamIdInput.value = '';
-            hideTeamSuggestions();
-            return;
-        }
-
-        const url = `${window.location.pathname}?handler=TeamSuggestions&term=${encodeURIComponent(q)}`;
-        try {
-            const response = await fetch(url);
-            if (!response.ok) throw new Error('Team suggestions unavailable');
-            const rows = await response.json();
-            if (currentToken === teamSearchToken) renderTeamSuggestions(rows);
-        } catch { if (currentToken === teamSearchToken) hideTeamSuggestions(); }
-    };
-
-    ownerTeamTextInput.addEventListener('input', () => {
-        ownerTeamIdInput.value = '';
-        fetchTeamSuggestions();
-    });
-
-    ownerTeamTextInput.addEventListener('blur', () => { teamSearchToken++; setTimeout(hideTeamSuggestions, 150); });
-
-    teamSuggestions.addEventListener('click', event => {
-        const item = event.target.closest('.od-autocomplete-item');
-        if (!item) return;
-        teamSearchToken++;
-        ownerTeamIdInput.value = item.getAttribute('data-id') || '';
-        ownerTeamTextInput.value = item.getAttribute('data-value') || '';
-        hideTeamSuggestions();
-    });
+    initializeLookup(domainInput, domainIdInput, 'orchestrationDomainSuggestions', 'orchestrationDomainError', 'DomainSuggestions');
+    initializeLookup(ownerTeamTextInput, ownerTeamIdInput, 'orchestrationTeamSuggestions', 'orchestrationTeamError', 'TeamSuggestions');
 })();
 </script>
 <script src="~/_content/Krackend.Sagas.Orchestrations.ControlPlane.WebUI/js/orchestrator-catalog.js" asp-append-version="true"></script>

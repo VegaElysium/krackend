@@ -6,16 +6,16 @@
         <div class="col-md-6"><label asp-for="NewOrchestration.Key" for="orchestrationModalKey" class="z-form-label"></label><input asp-for="NewOrchestration.Key" class="z-form-input" id="orchestrationModalKey" data-orchestrator-key="true" /></div>
         <div class="col-md-6"><label asp-for="NewOrchestration.Name" for="orchestrationModalName" class="z-form-label"></label><input asp-for="NewOrchestration.Name" class="z-form-input" id="orchestrationModalName" /></div>
         <div class="col-md-6 position-relative">
-            <label asp-for="NewOrchestration.DomainText" for="orchestrationModalDomainText" class="z-form-label"></label>
-            <input asp-for="NewOrchestration.DomainText" class="z-form-input js-domain-autocomplete-input" id="orchestrationModalDomainText" autocomplete="off" data-domain-suggestions-container="orchestrationDomainSuggestions" />
+            <label asp-for="NewOrchestration.DomainText" for="orchestrationModalDomainText" class="z-form-label"></label><span class="float-end" aria-hidden="true">▾</span>
+            <input asp-for="NewOrchestration.DomainText" class="z-form-input js-domain-autocomplete-input" id="orchestrationModalDomainText" autocomplete="off" placeholder="Type to search domains or enter an exact key..." role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="orchestrationDomainSuggestions" aria-describedby="orchestrationDomainError" data-domain-suggestions-container="orchestrationDomainSuggestions" />
             <input asp-for="NewOrchestration.DomainId" type="hidden" id="orchestrationModalDomainId" class="js-domain-id-input" />
-            <div id="orchestrationDomainSuggestions" class="od-autocomplete-list d-none"></div><span asp-validation-for="NewOrchestration.DomainId" class="text-danger"></span>
+            <div id="orchestrationDomainSuggestions" class="od-autocomplete-list d-none" role="listbox" aria-label="Domains"></div><span asp-validation-for="NewOrchestration.DomainId" class="text-danger" id="orchestrationDomainError" aria-live="polite"></span>
         </div>
         <div class="col-md-6 position-relative">
-            <label asp-for="NewOrchestration.OwnerTeamText" for="orchestrationModalOwnerTeamText" class="z-form-label"></label>
-            <input asp-for="NewOrchestration.OwnerTeamText" class="z-form-input js-team-autocomplete-input" id="orchestrationModalOwnerTeamText" autocomplete="off" data-team-suggestions-container="orchestrationTeamSuggestions" />
+            <label asp-for="NewOrchestration.OwnerTeamText" for="orchestrationModalOwnerTeamText" class="z-form-label"></label><span class="float-end" aria-hidden="true">▾</span>
+            <input asp-for="NewOrchestration.OwnerTeamText" class="z-form-input js-team-autocomplete-input" id="orchestrationModalOwnerTeamText" autocomplete="off" placeholder="Type to search owner teams or enter an exact key..." role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="orchestrationTeamSuggestions" aria-describedby="orchestrationTeamError" data-team-suggestions-container="orchestrationTeamSuggestions" />
             <input asp-for="NewOrchestration.OwnerTeamId" type="hidden" id="orchestrationModalOwnerTeamId" class="js-team-id-input" />
-            <div id="orchestrationTeamSuggestions" class="od-autocomplete-list d-none"></div><span asp-validation-for="NewOrchestration.OwnerTeamId" class="text-danger"></span>
+            <div id="orchestrationTeamSuggestions" class="od-autocomplete-list d-none" role="listbox" aria-label="Owner teams"></div><span asp-validation-for="NewOrchestration.OwnerTeamId" class="text-danger" id="orchestrationTeamError" aria-live="polite"></span>
         </div>
         <div class="col-12"><label asp-for="NewOrchestration.Description" for="orchestrationModalDescription" class="z-form-label"></label><textarea asp-for="NewOrchestration.Description" rows="3" class="z-form-input" id="orchestrationModalDescription"></textarea></div>
         <div class="col-12">

@@ -5,6 +5,10 @@ namespace Krackend.Sagas.Orchestrations.ControlPlane.Application.Design;
 /// </summary>
 public interface IDomainApplicationService
 {
+    /// <summary>Resolves an exact active domain key without scanning suggestion pages.</summary>
+    Task<DomainModel> FindActiveByKey(string key, CancellationToken cancellationToken = default)
+        => throw new NotSupportedException("Exact domain key lookup is unavailable.");
+
     /// <summary>
     /// Creates or updates a domain entry.
     /// </summary>

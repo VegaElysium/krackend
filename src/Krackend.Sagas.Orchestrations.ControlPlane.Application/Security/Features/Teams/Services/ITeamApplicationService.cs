@@ -5,6 +5,10 @@ namespace Krackend.Sagas.Orchestrations.ControlPlane.Application.Security;
 /// </summary>
 public interface ITeamApplicationService
 {
+    /// <summary>Resolves an exact active team key without scanning suggestion pages.</summary>
+    Task<TeamModel> FindActiveByKey(string key, CancellationToken cancellationToken = default)
+        => throw new NotSupportedException("Exact owner team key lookup is unavailable.");
+
     /// <summary>
     /// Creates or updates a team.
     /// </summary>

@@ -22,6 +22,56 @@ namespace Krackend.Sagas.Orchestrations.Tests.WebUI;
 public sealed class ControlPlaneOrchestrationsPageModelTests
 {
     [Fact]
+    public async Task TypedExactKeysResolveBeforeRequiredIdentifierValidation()
+    {
+        var fixture = new Fixture();
+        fixture.DomainService.FindActiveByKey("sales", Arg.Any<CancellationToken>())
+            .Returns(new DomainModel { Id = "resolved-domain", Key = "sales", IsActive = true });
+        fixture.TeamService.FindActiveByKey("team-a", Arg.Any<CancellationToken>())
+            .Returns(new TeamModel { Id = "resolved-team", Key = "team-a", IsActive = true });
+        var page = fixture.CreateIndexPage();
+        page.NewOrchestration = new() { Key = "orders", Name = "Orders", DomainText = " sales ", OwnerTeamText = "team-a" };
+        page.ModelState.AddModelError("NewOrchestration.DomainId", "Domain is required.");
+        page.ModelState.AddModelError("NewOrchestration.OwnerTeamId", "Owner is required.");
+
+        Assert.IsType<RedirectToPageResult>(await page.OnPostUpsertAsync());
+
+        Assert.True(page.ModelState.IsValid);
+        await fixture.OrchestrationService.Received(1).Create(Arg.Is<CreateOrchestrationDefinitionCommand>(x =>
+            x.DomainId == "resolved-domain" && x.OwnerTeamId == "resolved-team"), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task UnresolvedTypedKeysReportSelectionErrorsAndDoNotCreate()
+    {
+        var fixture = new Fixture();
+        var page = fixture.CreateIndexPage();
+        page.NewOrchestration = new() { DomainText = "not-a-domain", OwnerTeamText = "not-a-team" };
+
+        Assert.IsType<PageResult>(await page.OnPostUpsertAsync());
+
+        Assert.Contains("exact active domain key", page.ModelState["NewOrchestration.DomainId"]!.Errors.Single().ErrorMessage);
+        Assert.Contains("exact active owner team key", page.ModelState["NewOrchestration.OwnerTeamId"]!.Errors.Single().ErrorMessage);
+        await fixture.OrchestrationService.DidNotReceive().Create(Arg.Any<CreateOrchestrationDefinitionCommand>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task ResolvedKeysCannotClearUnrelatedFormErrors()
+    {
+        var fixture = new Fixture();
+        fixture.DomainService.FindActiveByKey("sales", Arg.Any<CancellationToken>())
+            .Returns(new DomainModel { Id = "domain", Key = "sales", IsActive = true });
+        var page = fixture.CreateIndexPage();
+        page.NewOrchestration = new() { DomainText = "sales", OwnerTeamId = "selected-team" };
+        page.ModelState.AddModelError("NewOrchestration.Name", "Name is required.");
+
+        Assert.IsType<PageResult>(await page.OnPostUpsertAsync());
+
+        Assert.Single(page.ModelState["NewOrchestration.Name"]!.Errors);
+        await fixture.OrchestrationService.DidNotReceive().Create(Arg.Any<CreateOrchestrationDefinitionCommand>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
     public async Task IndexLoadsOnlyRequestedPageAndForwardsSearchAndSorting()
     {
         var fixture = new Fixture();

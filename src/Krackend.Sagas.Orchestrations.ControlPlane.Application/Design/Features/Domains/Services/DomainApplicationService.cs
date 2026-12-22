@@ -9,6 +9,10 @@ public sealed class DomainApplicationService : IDomainApplicationService
 {
     private readonly IMediator _mediator;
 
+    /// <inheritdoc />
+    public Task<DomainModel> FindActiveByKey(string key, CancellationToken cancellationToken = default)
+        => _mediator.Send(new FindActiveDomainByKeyQuery(key), cancellationToken);
+
     /// <summary>
     /// Initializes a new instance of the <see cref="DomainApplicationService"/> class.
     /// </summary>

@@ -116,6 +116,7 @@ public sealed class IndexModel : PageModel
     /// <returns>Redirect result.</returns>
     public async Task<IActionResult> OnPostUpsertAsync(CancellationToken cancellationToken = default)
     {
+        await ResolveTypedKeys(cancellationToken);
         if (!ModelState.IsValid)
         {
             return Page();
@@ -149,6 +150,42 @@ public sealed class IndexModel : PageModel
             cancellationToken);
 
         return RedirectToPage("/Orchestrations/Index", new { area = "OrchestratorDesign" });
+    }
+
+    private async Task ResolveTypedKeys(CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(NewOrchestration.DomainId) && !string.IsNullOrWhiteSpace(NewOrchestration.DomainText))
+        {
+            const string field = "NewOrchestration.DomainId";
+            try
+            {
+                var domain = await _domainService.FindActiveByKey(NewOrchestration.DomainText.Trim(), cancellationToken);
+                ModelState.Remove(field);
+                if (domain is { IsActive: true }) NewOrchestration.DomainId = domain.Id;
+                else ModelState.AddModelError(field, "Enter an exact active domain key or select a suggestion.");
+            }
+            catch (NotSupportedException)
+            {
+                ModelState.Remove(field);
+                ModelState.AddModelError(field, "Exact key lookup is unavailable. Select a domain suggestion.");
+            }
+        }
+        if (string.IsNullOrWhiteSpace(NewOrchestration.OwnerTeamId) && !string.IsNullOrWhiteSpace(NewOrchestration.OwnerTeamText))
+        {
+            const string field = "NewOrchestration.OwnerTeamId";
+            try
+            {
+                var team = await _teamService.FindActiveByKey(NewOrchestration.OwnerTeamText.Trim(), cancellationToken);
+                ModelState.Remove(field);
+                if (team is { IsActive: true }) NewOrchestration.OwnerTeamId = team.Id;
+                else ModelState.AddModelError(field, "Enter an exact active owner team key or select a suggestion.");
+            }
+            catch (NotSupportedException)
+            {
+                ModelState.Remove(field);
+                ModelState.AddModelError(field, "Exact key lookup is unavailable. Select an owner team suggestion.");
+            }
+        }
     }
 
     /// <summary>
