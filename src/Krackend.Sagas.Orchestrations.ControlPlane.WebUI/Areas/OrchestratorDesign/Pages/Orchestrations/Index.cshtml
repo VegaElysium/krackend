@@ -238,11 +238,11 @@ import { OrchestrationCatalogLookup } from '@Url.Content("~/_content/Krackend.Sa
         </text>
     }
 
-    const initializeLookup = (input, idInput, containerId, errorId, handler) => {
+    const initializeLookup = (input, idInput, containerId, errorId, statusId, handler) => {
         const suggestions = document.getElementById(containerId);
         if (!suggestions) return;
         new OrchestrationCatalogLookup({
-            input, idInput, suggestions, error: document.getElementById(errorId),
+            input, idInput, suggestions, error: document.getElementById(errorId), status: document.getElementById(statusId),
             loadRows: async term => {
                 const response = await fetch(`${window.location.pathname}?handler=${handler}&term=${encodeURIComponent(term)}`);
                 if (!response.ok) throw new Error('Catalog suggestions unavailable');
@@ -250,8 +250,8 @@ import { OrchestrationCatalogLookup } from '@Url.Content("~/_content/Krackend.Sa
             }
         });
     };
-    initializeLookup(domainInput, domainIdInput, 'orchestrationDomainSuggestions', 'orchestrationDomainError', 'DomainSuggestions');
-    initializeLookup(ownerTeamTextInput, ownerTeamIdInput, 'orchestrationTeamSuggestions', 'orchestrationTeamError', 'TeamSuggestions');
+    initializeLookup(domainInput, domainIdInput, 'orchestrationDomainSuggestions', 'orchestrationDomainError', 'orchestrationDomainStatus', 'DomainSuggestions');
+    initializeLookup(ownerTeamTextInput, ownerTeamIdInput, 'orchestrationTeamSuggestions', 'orchestrationTeamError', 'orchestrationTeamStatus', 'TeamSuggestions');
 })();
 </script>
 <script src="~/_content/Krackend.Sagas.Orchestrations.ControlPlane.WebUI/js/orchestrator-catalog.js" asp-append-version="true"></script>

@@ -1,10 +1,12 @@
 /** Controls one accessible orchestration catalog combobox with explicit DOM and transport dependencies. */
 export class OrchestrationCatalogLookup {
-    constructor({ input, idInput, suggestions, error, loadRows }) {
+    constructor({ input, idInput, suggestions, error, status, loadRows }) {
         this.input = input;
         this.idInput = idInput;
         this.suggestions = suggestions;
         this.error = error;
+        if (!status) throw new TypeError('A status element outside the listbox is required.');
+        this.status = status;
         this.loadRows = loadRows;
         this.rows = [];
         this.active = -1;
@@ -24,6 +26,8 @@ export class OrchestrationCatalogLookup {
         this.suggestions.classList.add('d-none');
         this.input.setAttribute('aria-expanded', 'false');
         this.input.removeAttribute('aria-activedescendant');
+        this.status.textContent = '';
+        this.status.hidden = true;
     }
 
     /** Loads suggestions for the current text and ignores stale or closed responses. */
@@ -72,12 +76,9 @@ export class OrchestrationCatalogLookup {
     }
 
     showMessage(text) {
-        const message = this.input.ownerDocument.createElement('div');
-        message.setAttribute('role', 'status');
-        message.textContent = text;
-        this.suggestions.replaceChildren(message);
-        this.suggestions.classList.remove('d-none');
-        this.input.setAttribute('aria-expanded', 'true');
+        this.reset();
+        this.status.textContent = text;
+        this.status.hidden = false;
     }
 
     setSelection(row, close = true) {
@@ -101,7 +102,10 @@ export class OrchestrationCatalogLookup {
 
     onKey(event) {
         if (event.key === 'Escape') {
-            if (this.input.getAttribute('aria-expanded') === 'true') event.preventDefault();
+            if (this.input.getAttribute('aria-expanded') === 'true') {
+                event.preventDefault();
+                event.stopPropagation();
+            }
             this.reset();
             return;
         }

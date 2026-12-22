@@ -28,10 +28,10 @@ class Element extends EventTarget {
 
 function fixture(loadRows = async () => [sales, ops]) {
     const document = { createElement: () => new Element(document) };
-    const input = new Element(document), idInput = new Element(document), suggestions = new Element(document), error = new Element(document);
+    const input = new Element(document), idInput = new Element(document), suggestions = new Element(document), error = new Element(document), status = new Element(document);
     suggestions.id = 'domains';
-    const lookup = new OrchestrationCatalogLookup({ input, idInput, suggestions, error, loadRows });
-    return { input, idInput, suggestions, error, lookup,
+    const lookup = new OrchestrationCatalogLookup({ input, idInput, suggestions, error, status, loadRows });
+    return { input, idInput, suggestions, error, status, lookup,
         async type(text) { input.value = text; input.dispatchEvent(new Event('input')); await setImmediate(); },
         key(key) { const event = new Event('keydown', { cancelable: true }); event.key = key; input.dispatchEvent(event); return event; }
     };
@@ -102,8 +102,11 @@ test('transport failure keeps the selection empty and explains recovery', async 
     const f = fixture(async () => { throw new Error('private-network-detail'); });
     await f.type('sales');
     assert.equal(f.idInput.value, '');
-    assert.match(f.suggestions.children[0].textContent, /Suggestions are unavailable/);
-    assert.doesNotMatch(f.suggestions.children[0].textContent, /private-network-detail/);
+    assert.equal(f.input.getAttribute('aria-expanded'), 'false');
+    assert.equal(f.suggestions.children.length, 0);
+    assert.equal(f.status.hidden, false);
+    assert.match(f.status.textContent, /Suggestions are unavailable/);
+    assert.doesNotMatch(f.status.textContent, /private-network-detail/);
 });
 
 test('Escape on a closed combobox remains available to its parent dialog', () => {

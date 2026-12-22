@@ -12,6 +12,10 @@ Escape closes, and typing over or clearing a selection invalidates its hidden
 identifier. Selecting an option clears the corresponding stale required error.
 Out-of-order network responses and responses arriving after blur/close are ignored.
 Suggestion text is inserted as text, not HTML.
+When the popup is expanded, Escape is consumed without bubbling into the parent
+dialog. A subsequent Escape with the popup closed remains available to dismiss
+the dialog. Empty/error feedback uses a separate live status element outside
+the closed listbox; the combobox never reports an open list with no options.
 
 An exact active key returned in suggestions immediately resolves its identifier.
 Submitting a typed exact key also resolves it on the server before required-ID
@@ -26,12 +30,16 @@ still select suggestions; exact lookup has an explicit unsupported fallback.
 Validation commands:
 
 ```powershell
-node --test tests/client/orchestration-catalog-lookup.test.mjs
+dotnet restore tests/Krackend.Sagas.Orchestrations.Tests
+node --test tests/client/orchestration-catalog-lookup.test.mjs tests/client/orchestration-catalog-lookup-dialog.test.mjs
 dotnet test tests/Krackend.Sagas.Orchestrations.Tests --filter 'FullyQualifiedName~ActiveCatalogKeyLookupTests|FullyQualifiedName~ControlPlaneOrchestrationsPageModelTests|FullyQualifiedName~OrchestrationCatalogLookupHttpTests'
 ```
 
-The Node tests use an isolated DOM port with actual EventTarget dispatch to check
-selection, keyboard state, stale errors, replacement, closing and response races.
+The Node behavior tests use an isolated DOM port with EventTarget dispatch.
+The dialog integration tests load the actual resolved Foundation JavaScript from
+the NuGet assets of Control Plane WebUI and run its real parent handler with a
+bubble-capable DOM port. Restoring the .NET project first supplies that dependency.
+They check selection, keyboard state, stale errors, replacement, closing and races.
 The HTTP tests exercise compiled Razor rendering, antiforgery and actual form
 binding for typed-key success and unresolved selection. These are not a claim of
 browser visual QA. QA should verify both comboboxes in the deployed host, pointer
