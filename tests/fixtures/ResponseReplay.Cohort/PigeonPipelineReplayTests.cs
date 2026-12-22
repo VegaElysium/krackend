@@ -27,8 +27,10 @@ public sealed class PigeonPipelineReplayTests
 {
     private const string DuplicateRequestTopic = "krackend.test.duplicate.request";
 
-    [Fact]
-    public async Task CompletedDuplicateSkipsHandlerAndPublishesSuccessThroughRealPigeonPipeline()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task CompletedDuplicateOnlyRepliesForOptedInConsumer(bool enableReplay)
     {
         const string replyTopic = "krackend.test.duplicate.reply";
         var replies = new ConcurrentQueue<(OrchestrationExecutionResultMetadata Result, OrchestrationMessageMetadata Message, JsonObject Payload)>();
@@ -54,11 +56,14 @@ public sealed class PigeonPipelineReplayTests
         pigeon.AddConsumeHandler<JsonObject>(DuplicateRequestTopic, SemanticVersion.Default, "worker", async (context, _) =>
         {
             Interlocked.Increment(ref executions);
+            if (!enableReplay) return;
             var client = context.Services.GetRequiredService<IOrchestrationOperationClient>();
             client.Begin<JsonObject>();
             try { await client.ReportSuccessAsync<JsonObject, JsonObject>(new JsonObject { ["accepted"] = true }); }
             finally { client.Close(); }
         });
+        if (enableReplay)
+            pigeon.ForConsumer(DuplicateRequestTopic, SemanticVersion.Default, "worker").UseOrchestration();
         pigeon.AddConsumeHandler<JsonObject>(replyTopic, SemanticVersion.Default, "runtime", (context, _) =>
         {
             replies.Enqueue((
@@ -89,13 +94,18 @@ public sealed class PigeonPipelineReplayTests
             var producer = scope.ServiceProvider.GetRequiredService<IProducer>();
             var broker = provider.GetRequiredService<IInMemoryBroker>();
             await producer.PublishAsync(new JsonObject { ["orderId"] = "order-1" }, DuplicateRequestTopic);
-            await WaitUntilAsync(() => replies.Count == 1 &&
+            await WaitUntilAsync(() => replies.Count == (enableReplay ? 1 : 0) &&
                 broker.Deliveries.Count(x => x.Topic == DuplicateRequestTopic && x.Completed) == 1);
             await producer.PublishAsync(new JsonObject { ["orderId"] = "order-1" }, DuplicateRequestTopic);
-            await WaitUntilAsync(() => replies.Count == 2 &&
+            await WaitUntilAsync(() => replies.Count == (enableReplay ? 2 : 0) &&
                 broker.Deliveries.Count(x => x.Topic == DuplicateRequestTopic && x.Completed) == 2);
 
             Assert.Equal(1, Volatile.Read(ref executions));
+            if (!enableReplay)
+            {
+                Assert.Empty(replies);
+                return;
+            }
             var messages = replies.ToArray();
             Assert.True(messages[0].Result.Succeeded);
             Assert.True(messages[1].Result.Succeeded);

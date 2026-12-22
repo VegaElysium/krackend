@@ -7,8 +7,7 @@ using global::Pigeon.Messaging.Consuming.Dispatching;
 using System.Text.Json.Nodes;
 
 /// <summary>
-/// Publishes orchestration replies for terminal Pigeon rejections and successfully
-/// processed duplicate messages.
+/// Publishes orchestration failure replies for terminal Pigeon rejections.
 /// </summary>
 /// <remarks>
 /// A typed outcome takes precedence over the transport settlement. If no typed
@@ -55,13 +54,6 @@ internal sealed class KrackendPigeonConsumeDecisionObserver : IConsumeDecisionOb
         ArgumentNullException.ThrowIfNull(observation);
 
         var outcome = observation.Result.Outcome;
-        if (observation.Result.Decision == PigeonConsumeDecision.AckAndSkip &&
-            outcome?.Kind == PigeonConsumeOutcomeKind.AlreadyProcessed)
-        {
-            await PublishAlreadyProcessedAsync(observation, cancellationToken).ConfigureAwait(false);
-            return;
-        }
-
         if (outcome is not null
             ? outcome.Kind != PigeonConsumeOutcomeKind.Rejected
             : observation.Result.Decision != PigeonConsumeDecision.Reject)
@@ -165,7 +157,7 @@ internal sealed class KrackendPigeonConsumeDecisionObserver : IConsumeDecisionOb
         }
     }
 
-    private async Task PublishAlreadyProcessedAsync(ConsumeDecisionObservation observation, CancellationToken cancellationToken)
+    internal async Task PublishAlreadyProcessedAsync(ConsumeDecisionObservation observation, CancellationToken cancellationToken)
     {
         if (!TryGetOrchestrationMetadata(observation.Context, out var messageMetadata) ||
             messageMetadata.ReplyAddress is null ||

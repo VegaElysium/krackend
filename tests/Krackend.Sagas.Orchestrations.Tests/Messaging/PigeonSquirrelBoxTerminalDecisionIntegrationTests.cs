@@ -49,6 +49,12 @@ public sealed class PigeonSquirrelBoxTerminalDecisionIntegrationTests
         var propagationScope = new PropagationMetadataScope();
         var callbackPublisher = new RecordingPublisher(messageScope, resultScope, propagationScope);
         var krackendObserver = CreateKrackendObserver(callbackPublisher, messageScope, resultScope, propagationScope);
+        if (expectedOutcome == PigeonConsumeOutcomeKind.AlreadyProcessed)
+        {
+            var replayType = krackendObserver.GetType().Assembly.GetType(
+                "Krackend.Sagas.Orchestrations.Client.Messaging.Pigeon.KrackendPigeonReplayDecisionObserver", true)!;
+            krackendObserver = (IConsumeDecisionObserver)Activator.CreateInstance(replayType, InstanceFlags, null, [krackendObserver], null)!;
+        }
 
         var context = new ConsumeContext
         {

@@ -26,7 +26,7 @@ public sealed class PigeonConsumeDecisionObserverTests
         var resultScope = new ResultMetadataScope(priorResult);
         var propagationScope = new PropagationMetadataScope(priorPropagation);
         var publisher = new RecordingPublisher(messageScope, resultScope, propagationScope);
-        var observer = CreateObserver(publisher, messageScope, resultScope, propagationScope);
+        var observer = CreateReplayObserver(publisher, messageScope, resultScope, propagationScope);
         var metadata = CreateOrchestrationMetadata();
         var context = new ConsumeContext { RawMetadata = new Dictionary<string, string> { ["audit.context"] = "{\"request\":\"req-1\"}" } };
         SetOrchestrationMetadata(context, metadata);
@@ -73,7 +73,7 @@ public sealed class PigeonConsumeDecisionObserverTests
                 ReplyAddress = transport is null ? null! : new OrchestrationReplyAddress { Transport = transport, SettingsPayload = settings! }
             });
 
-        await CreateObserver(publisher, messageScope, resultScope, propagationScope).ObserveAsync(AlreadyProcessed(context), CancellationToken.None);
+        await CreateReplayObserver(publisher, messageScope, resultScope, propagationScope).ObserveAsync(AlreadyProcessed(context), CancellationToken.None);
 
         Assert.Equal(0, publisher.PublishCount);
     }
@@ -90,7 +90,7 @@ public sealed class PigeonConsumeDecisionObserverTests
         var context = new ConsumeContext();
         SetOrchestrationMetadata(context, CreateOrchestrationMetadata());
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() => CreateObserver(publisher, messageScope, resultScope, propagationScope)
+        await Assert.ThrowsAsync<InvalidOperationException>(() => CreateReplayObserver(publisher, messageScope, resultScope, propagationScope)
             .ObserveAsync(AlreadyProcessed(context), CancellationToken.None).AsTask());
 
         Assert.Same(priorMessage, messageScope.Value);
@@ -108,7 +108,7 @@ public sealed class PigeonConsumeDecisionObserverTests
         var context = new ConsumeContext { Topic = "orders", Subscription = "billing", MessageId = "message-1" };
         SetOrchestrationMetadata(context, CreateOrchestrationMetadata());
 
-        await CreateObserver(publisher, messageScope, resultScope, propagationScope, loggerFactory)
+        await CreateReplayObserver(publisher, messageScope, resultScope, propagationScope, loggerFactory)
             .ObserveAsync(AlreadyProcessed(context), CancellationToken.None);
 
         var log = Assert.Single(loggerFactory.Logger.Messages);
@@ -156,7 +156,7 @@ public sealed class PigeonConsumeDecisionObserverTests
         var completed = DateTime.UtcNow.AddDays(-1);
         var result = new OrchestrationExecutionResultMetadata { Succeeded = true, Status = "Succeeded", CompletedOnUtc = completed };
 
-        await CreateObserver(publisher, messageScope, resultScope, propagationScope).ObserveAsync(
+        await CreateReplayObserver(publisher, messageScope, resultScope, propagationScope).ObserveAsync(
             AlreadyProcessed(context, new { orderId = "order-7", totals = new { amount = 42.5m } }, result), CancellationToken.None);
 
         var payload = Assert.IsType<JsonObject>(publisher.Payload);
@@ -188,7 +188,7 @@ public sealed class PigeonConsumeDecisionObserverTests
             Outcome = new PigeonConsumeOutcome { Kind = PigeonConsumeOutcomeKind.AlreadyProcessed }, Metadata = metadata
         });
 
-        await CreateObserver(publisher, messageScope, resultScope, propagationScope).ObserveAsync(observation, CancellationToken.None);
+        await CreateReplayObserver(publisher, messageScope, resultScope, propagationScope).ObserveAsync(observation, CancellationToken.None);
 
         Assert.False(publisher.ResultMetadata!.Succeeded);
         Assert.Equal("ReplayUnavailable", publisher.ResultMetadata.Status);
@@ -207,7 +207,7 @@ public sealed class PigeonConsumeDecisionObserverTests
         SetOrchestrationMetadata(context, CreateOrchestrationMetadata());
         var failure = new OrchestrationExecutionResultMetadata { Succeeded = false, Status = "Rejected", ErrorCode = "Order.Invalid" };
 
-        await CreateObserver(publisher, messageScope, resultScope, propagationScope).ObserveAsync(
+        await CreateReplayObserver(publisher, messageScope, resultScope, propagationScope).ObserveAsync(
             AlreadyProcessed(context, new { reason = "invalid" }, failure), CancellationToken.None);
 
         Assert.False(publisher.ResultMetadata!.Succeeded);
@@ -481,6 +481,35 @@ public sealed class PigeonConsumeDecisionObserverTests
         Assert.Equal(first.TaskExecutionId, publisher.MessageMetadata.TaskExecutionId);
         Assert.Equal(first.Attempt, publisher.MessageMetadata.Attempt);
         Assert.False(publisher.ResultMetadata!.IsRetryableCandidate);
+    }
+
+    [Fact]
+    public async Task GlobalObserverDoesNotReplayWithoutConsumerOptIn()
+    {
+        var messageScope = new MessageMetadataScope(null);
+        var resultScope = new ResultMetadataScope(null);
+        var propagationScope = new PropagationMetadataScope(new OrchestrationPropagationMetadata());
+        var publisher = new RecordingPublisher(messageScope, resultScope, propagationScope);
+        var context = new ConsumeContext();
+        SetOrchestrationMetadata(context, CreateOrchestrationMetadata());
+
+        await CreateObserver(publisher, messageScope, resultScope, propagationScope).ObserveAsync(
+            AlreadyProcessed(context, new { accepted = true }), CancellationToken.None);
+
+        Assert.Equal(0, publisher.PublishCount);
+    }
+
+    private static IConsumeDecisionObserver CreateReplayObserver(
+        RecordingPublisher publisher,
+        MessageMetadataScope messageScope,
+        ResultMetadataScope resultScope,
+        PropagationMetadataScope propagationScope,
+        ILoggerFactory? loggerFactory = null)
+    {
+        var completionPublisher = CreateObserver(publisher, messageScope, resultScope, propagationScope, loggerFactory);
+        var type = completionPublisher.GetType().Assembly.GetType(
+            "Krackend.Sagas.Orchestrations.Client.Messaging.Pigeon.KrackendPigeonReplayDecisionObserver", true)!;
+        return (IConsumeDecisionObserver)Activator.CreateInstance(type, InstanceFlags, null, [completionPublisher], null)!;
     }
 
     private static IConsumeDecisionObserver CreateObserver(

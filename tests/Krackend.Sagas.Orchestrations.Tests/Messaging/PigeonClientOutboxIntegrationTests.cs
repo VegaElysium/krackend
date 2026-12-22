@@ -60,6 +60,7 @@ public sealed class PigeonClientOutboxIntegrationTests
             try { await client.ReportSuccessAsync<JsonObject, JsonObject>(new JsonObject { ["accepted"] = true }); }
             finally { client.Close(); }
         });
+        pigeon.ForConsumer(DuplicateRequestTopic, SemanticVersion.Default, "worker").UseOrchestration();
         pigeon.AddConsumeHandler<JsonObject>(replyTopic, SemanticVersion.Default, "runtime", (context, _) =>
         {
             replies.Enqueue((
@@ -165,6 +166,7 @@ public sealed class PigeonClientOutboxIntegrationTests
                 OrchestrationMetadataConstants.OrchestrationExecutionResultMetadataKey));
             return Task.CompletedTask;
         });
+        pigeon.ForConsumer(DuplicateRequestTopic, SemanticVersion.Default, "worker").UseOrchestration();
         var client = services.AddKrackendOrchestrationsClient();
         Krackend.Sagas.Orchestrations.Client.Messaging.Pigeon.ServiceCollectionExtensions.AddPigeon(client);
         Krackend.Sagas.Orchestrations.Client.Messaging.Pigeon.ServiceCollectionExtensions.AddPigeon(client);
@@ -185,7 +187,13 @@ public sealed class PigeonClientOutboxIntegrationTests
             var observers = scope.ServiceProvider.GetServices<IConsumeDecisionObserver>()
                 .Where(observer => observer.GetType().Name == "KrackendPigeonConsumeDecisionObserver")
                 .ToArray();
-            var observer = Assert.Single(observers);
+            IConsumeDecisionObserver observer = Assert.Single(observers);
+            if (kind == PigeonConsumeOutcomeKind.AlreadyProcessed)
+            {
+                var replayType = observer.GetType().Assembly.GetType(
+                    "Krackend.Sagas.Orchestrations.Client.Messaging.Pigeon.KrackendPigeonReplayDecisionObserver", true)!;
+                observer = (IConsumeDecisionObserver)scope.ServiceProvider.GetRequiredService(replayType);
+            }
             var context = new ConsumeContext();
             var metadata = new OrchestrationMessageMetadata
             {

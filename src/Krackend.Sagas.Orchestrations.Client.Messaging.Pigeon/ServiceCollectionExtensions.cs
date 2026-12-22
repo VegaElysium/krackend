@@ -79,6 +79,7 @@ public static class ServiceCollectionExtensions
         services.Replace(ServiceDescriptor.Scoped<IOrchestrationClientPublisher, PigeonOrchestrationClientPublisher>());
         services.TryAddEnumerable(ServiceDescriptor.Scoped<IConsumeInterceptor, KrackendClientConsumeInterceptor>());
         services.TryAddEnumerable(ServiceDescriptor.Scoped<IConsumeExecutionInterceptor, KrackendClientConsumeInterceptor>());
+        services.TryAddScoped<KrackendPigeonConsumeDecisionObserver>();
         // Pigeon treats directly registered global observers as Fail on error.
         services.TryAddEnumerable(ServiceDescriptor.Scoped<IConsumeDecisionObserver, KrackendPigeonConsumeDecisionObserver>());
         services.TryAddEnumerable(ServiceDescriptor.Scoped<IPublishInterceptor, KrackendClientPublishInterceptor>());

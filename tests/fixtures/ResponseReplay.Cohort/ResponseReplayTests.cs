@@ -53,8 +53,9 @@ public sealed class ResponseReplayTests
         var settingsSerializer = CreateInternal("DefaultMessagingReplyAddressSettingsSerializer");
         var publisher = (IOrchestrationClientPublisher)CreateInternal("PigeonOrchestrationClientPublisher",
             producer, settingsSerializer, result, contextAccessor, serializer);
-        var observer = (IConsumeDecisionObserver)CreateInternal("KrackendPigeonConsumeDecisionObserver",
+        var completionPublisher = CreateInternal("KrackendPigeonConsumeDecisionObserver",
             publisher, message, message, result, result, propagation, propagation, NullLoggerFactory.Instance);
+        var observer = (IConsumeDecisionObserver)CreateInternal("KrackendPigeonReplayDecisionObserver", completionPublisher);
         var handlerCount = 0;
         var firstMetadata = Metadata(1, "first.reply");
         var completed = DateTime.UtcNow.AddMinutes(-1);
