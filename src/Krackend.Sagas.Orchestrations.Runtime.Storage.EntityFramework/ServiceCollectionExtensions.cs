@@ -48,6 +48,7 @@ public static class ServiceCollectionExtensions
         services.TryAddSingleton(TimeProvider.System);
         services.AddOptions<RuntimeHistoryRetentionOptions>().BindConfiguration("Runtime:HistoryRetention");
         services.TryAddScoped<IRuntimeHistoryRetentionProcessor, RuntimeHistoryRetentionProcessor>();
+        services.TryAddScoped<IRuntimeTransportMigrationProcessor, RuntimeTransportMigrationProcessor>();
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IHostedService, RuntimeHistoryRetentionBackgroundService>());
         services.TryAddScoped<IRuntimeHotStateProjectionSink, EntityFrameworkRuntimeHotStateProjectionSink>();
         services.TryAddSingleton<RuntimeHotStateProjectionActivity>();
@@ -58,9 +59,6 @@ public static class ServiceCollectionExtensions
 
         services.Configure<RuntimeEntityFrameworkStorageOptions>(options =>
         {
-            options.PersistRoutineExecutionTransitions = storageOptions.PersistRoutineExecutionTransitions;
-            options.PersistSuccessfulTransportOutcomes = storageOptions.PersistSuccessfulTransportOutcomes;
-            options.EmbedCurrentTransportState = storageOptions.EmbedCurrentTransportState;
             options.CompressSnapshotPayload = storageOptions.CompressSnapshotPayload;
             options.PersistStatisticsObservations = storageOptions.PersistStatisticsObservations;
             options.HotStateProjectionInterval = storageOptions.HotStateProjectionInterval;
