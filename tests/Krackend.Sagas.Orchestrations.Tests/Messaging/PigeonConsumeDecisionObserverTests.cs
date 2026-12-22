@@ -8,8 +8,10 @@ using NSubstitute;
 using Pigeon.Messaging.Consuming.Dispatching;
 using System.Collections.Concurrent;
 using System.Reflection;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 
+/// <summary>Verifies terminal consume decisions and retained orchestration responses.</summary>
 public sealed class PigeonConsumeDecisionObserverTests
 {
     private const BindingFlags InstanceFlags = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
@@ -118,11 +120,100 @@ public sealed class PigeonConsumeDecisionObserverTests
         Assert.Contains("Outcome=AlreadyProcessed", log);
     }
 
-    private static ConsumeDecisionObservation AlreadyProcessed(ConsumeContext context)
+    private static ConsumeDecisionObservation AlreadyProcessed(
+        ConsumeContext context,
+        object? payload = null,
+        OrchestrationExecutionResultMetadata? result = null)
         => new(context, new PigeonConsumeDecisionResult(PigeonConsumeDecision.AckAndSkip)
         {
-            Outcome = new PigeonConsumeOutcome { Kind = PigeonConsumeOutcomeKind.AlreadyProcessed }
+            Outcome = new PigeonConsumeOutcome { Kind = PigeonConsumeOutcomeKind.AlreadyProcessed },
+            Metadata = new Dictionary<string, string>
+            {
+                ["SquirrelBox.Inbox.Completion.Metadata.v1"] = JsonSerializer.Serialize(new Dictionary<string, string>
+                {
+                    ["Krackend.Orchestration.Response.v1"] = JsonSerializer.Serialize(new
+                    {
+                        schemaVersion = 1,
+                        payload,
+                        result = result ?? new OrchestrationExecutionResultMetadata
+                        {
+                            Succeeded = true, Status = "Succeeded", CompletedOnUtc = DateTime.UtcNow
+                        }
+                    })
+                })
+            }
         });
+
+    [Fact]
+    public async Task AlreadyProcessedReplaysOriginalBusinessResponseAndCompletionTime()
+    {
+        var messageScope = new MessageMetadataScope(null);
+        var resultScope = new ResultMetadataScope(null);
+        var propagationScope = new PropagationMetadataScope(new OrchestrationPropagationMetadata());
+        var publisher = new RecordingPublisher(messageScope, resultScope, propagationScope);
+        var context = new ConsumeContext();
+        SetOrchestrationMetadata(context, CreateOrchestrationMetadata());
+        var completed = DateTime.UtcNow.AddDays(-1);
+        var result = new OrchestrationExecutionResultMetadata { Succeeded = true, Status = "Succeeded", CompletedOnUtc = completed };
+
+        await CreateObserver(publisher, messageScope, resultScope, propagationScope).ObserveAsync(
+            AlreadyProcessed(context, new { orderId = "order-7", totals = new { amount = 42.5m } }, result), CancellationToken.None);
+
+        var payload = Assert.IsType<JsonObject>(publisher.Payload);
+        Assert.Equal("order-7", payload["orderId"]!.GetValue<string>());
+        Assert.Equal(42.5m, payload["totals"]!["amount"]!.GetValue<decimal>());
+        Assert.Equal(completed, publisher.ResultMetadata!.CompletedOnUtc);
+        Assert.Equal(3, publisher.MessageMetadata!.Attempt);
+        Assert.DoesNotContain("Krackend.Orchestration.Response.v1", JsonSerializer.Serialize(publisher.ResultMetadata));
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("not-json")]
+    [InlineData("null")]
+    [InlineData("{\"Krackend.Orchestration.Response.v1\":\"{}\"}")]
+    [InlineData("{\"Krackend.Orchestration.Response.v1\":\"{\\\"schemaVersion\\\":2,\\\"payload\\\":{},\\\"result\\\":{\\\"Succeeded\\\":true}}\"}")]
+    public async Task AlreadyProcessedWithoutRetainedResponsePublishesExplicitFailure(string? completion)
+    {
+        var messageScope = new MessageMetadataScope(null);
+        var resultScope = new ResultMetadataScope(null);
+        var propagationScope = new PropagationMetadataScope(new OrchestrationPropagationMetadata());
+        var publisher = new RecordingPublisher(messageScope, resultScope, propagationScope);
+        var context = new ConsumeContext();
+        SetOrchestrationMetadata(context, CreateOrchestrationMetadata());
+        var metadata = new Dictionary<string, string>();
+        if (completion is not null) metadata["SquirrelBox.Inbox.Completion.Metadata.v1"] = completion;
+        var observation = new ConsumeDecisionObservation(context, new PigeonConsumeDecisionResult(PigeonConsumeDecision.AckAndSkip)
+        {
+            Outcome = new PigeonConsumeOutcome { Kind = PigeonConsumeOutcomeKind.AlreadyProcessed }, Metadata = metadata
+        });
+
+        await CreateObserver(publisher, messageScope, resultScope, propagationScope).ObserveAsync(observation, CancellationToken.None);
+
+        Assert.False(publisher.ResultMetadata!.Succeeded);
+        Assert.Equal("ReplayUnavailable", publisher.ResultMetadata.Status);
+        Assert.Equal("Krackend.ResponseReplay.Unavailable", publisher.ResultMetadata.ErrorCode);
+        Assert.False(publisher.ResultMetadata.IsRetryableCandidate);
+    }
+
+    [Fact]
+    public async Task AlreadyProcessedPreservesOriginalFailure()
+    {
+        var messageScope = new MessageMetadataScope(null);
+        var resultScope = new ResultMetadataScope(null);
+        var propagationScope = new PropagationMetadataScope(new OrchestrationPropagationMetadata());
+        var publisher = new RecordingPublisher(messageScope, resultScope, propagationScope);
+        var context = new ConsumeContext();
+        SetOrchestrationMetadata(context, CreateOrchestrationMetadata());
+        var failure = new OrchestrationExecutionResultMetadata { Succeeded = false, Status = "Rejected", ErrorCode = "Order.Invalid" };
+
+        await CreateObserver(publisher, messageScope, resultScope, propagationScope).ObserveAsync(
+            AlreadyProcessed(context, new { reason = "invalid" }, failure), CancellationToken.None);
+
+        Assert.False(publisher.ResultMetadata!.Succeeded);
+        Assert.Equal("Rejected", publisher.ResultMetadata.Status);
+        Assert.Equal("Order.Invalid", publisher.ResultMetadata.ErrorCode);
+    }
 
     [Fact]
     public async Task RejectedDecisionPublishesTypedFailureAndRestoresTheScope()
