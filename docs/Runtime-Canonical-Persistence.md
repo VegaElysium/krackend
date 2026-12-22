@@ -27,8 +27,11 @@ Relational rows remain readable unchanged. Point, task-batch and summary readers
 also recognize legacy expanded/compressed `Runtime.Transport.Current` projections
 without a configuration switch. Existing canonical rows take precedence when a
 legacy snapshot has the same identity. Summaries expose dispatch identity while
-omitting large request/response payloads. Legacy-only callback updates still have
-a durable write boundary rather than a cache-only outcome.
+omitting large request/response payloads. Legacy-only callback updates retain their
+established durable journal boundary outside a lease. Canonical point/batch/callback
+reads also consult acknowledged hot-state records while SQL projection is pending.
+Publication confirmation orders its complete task/attempt/dispatch update with a
+fenced graph lease and atomic journal commit outside an existing activation lease.
 
 Before enabling the upgraded runtime against an existing store, perform the
 bounded transport migration while all writers/recovery/dispatchers are quiesced:
