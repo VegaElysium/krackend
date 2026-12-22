@@ -1,10 +1,28 @@
 using Krackend.Sagas.Orchestrations.Runtime.Distribution;
+using Krackend.Sagas.Orchestrations.Abstractions.Primitives;
 
 namespace Krackend.Sagas.Orchestrations.Tests.Runtime;
 
 /// <summary>Verifies interactive audit actors remain local to an asynchronous application scope.</summary>
 public sealed class RuntimeArtifactApplicationContextTests
 {
+    [Fact]
+    public void ReviewedIdentityAndGenerationRemainPairedAndRestoreOnExit()
+    {
+        var context = new RuntimeArtifactApplicationContext();
+        var id = Id.New();
+        using (context.Begin("outer", id, 7))
+        {
+            using (context.Begin("inner")) Assert.Null(context.ExpectedGeneration);
+            Assert.Equal(id, context.ReviewedArtifactId);
+            Assert.Equal(7, context.ExpectedGeneration);
+        }
+        Assert.Null(context.ReviewedArtifactId);
+        Assert.Null(context.ExpectedGeneration);
+        Assert.Throws<ArgumentException>(() => context.Begin("actor", id));
+        Assert.Throws<ArgumentException>(() => context.Begin("actor", expectedGeneration: 7));
+    }
+
     [Theory]
     [InlineData(null)]
     [InlineData("")]

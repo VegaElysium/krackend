@@ -11,12 +11,36 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 using Microsoft.AspNetCore.Mvc.ViewFeatures;
 using NSubstitute;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.Extensions.Options;
+using Krackend.Sagas.Orchestrations.Runtime.WebUI;
 
 namespace Krackend.Sagas.Orchestrations.Tests.WebUI;
 
 /// <summary>Verifies authenticated lifecycle application and recovery without repeating committed changes.</summary>
 public sealed class RuntimeArtifactLifecyclePageModelTests
 {
+    [Fact]
+    public async Task AuthenticatedNonOperatorCannotApplyOrConfirm()
+    {
+        var fixture = new Fixture();
+        fixture.Authorization.AuthorizeAsync(Arg.Any<ClaimsPrincipal>(), Arg.Any<object>(), "runtime.manage")
+            .Returns(AuthorizationResult.Failed());
+        Assert.Equal(403, Assert.IsType<ObjectResult>(await fixture.Apply()).StatusCode);
+        Assert.Equal(403, Assert.IsType<ObjectResult>(await fixture.Confirm()).StatusCode);
+        await fixture.Pull.DidNotReceive().ApplyAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>());
+        await fixture.Pull.DidNotReceive().RetryAcknowledgementAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task UnconfiguredOperatorPolicyFailsClosed()
+    {
+        var fixture = new Fixture();
+        fixture.Options.ManagePolicy = "";
+        Assert.Equal(403, Assert.IsType<ObjectResult>(await fixture.Apply()).StatusCode);
+        await fixture.Pull.DidNotReceive().GetPendingPageAsync(Arg.Any<string>(), Arg.Any<int>(), Arg.Any<int>(), Arg.Any<CancellationToken>());
+    }
+
     [Fact]
     public async Task AnonymousOperatorCannotApplyOrConfirm()
     {
@@ -78,6 +102,8 @@ public sealed class RuntimeArtifactLifecyclePageModelTests
     {
         public IControlPlaneArtifactPullService Pull { get; } = Substitute.For<IControlPlaneArtifactPullService>();
         public RuntimeArtifactApplicationContext Context { get; } = new();
+        public IAuthorizationService Authorization { get; } = Substitute.For<IAuthorizationService>();
+        public OrchestratorRuntimeWebUIOptions Options { get; } = new() { ManagePolicy = "runtime.manage" };
         public RuntimeOrchestrationArtifact Artifact { get; } = new()
         {
             Id = Id.New(), OrchestrationDefinitionKey = "orders", Version = new SemanticVersion(1, 0, 0),
@@ -100,7 +126,9 @@ public sealed class RuntimeArtifactLifecyclePageModelTests
             var http = new DefaultHttpContext();
             if (authenticated)
                 http.User = new ClaimsPrincipal(new ClaimsIdentity(new[] { new Claim(ClaimTypes.NameIdentifier, "runtime-user-id") }, "test"));
-            Page = new LifecycleModel(new ArtifactLifecyclePageService(repository, Pull, Context))
+            Authorization.AuthorizeAsync(Arg.Any<ClaimsPrincipal>(), Arg.Any<object>(), "runtime.manage").Returns(AuthorizationResult.Success());
+            Page = new LifecycleModel(new ArtifactLifecyclePageService(repository, Pull, Context), Authorization,
+                Microsoft.Extensions.Options.Options.Create(Options))
             {
                 PageContext = new PageContext { HttpContext = http },
                 TempData = new TempDataDictionary(http, Substitute.For<ITempDataProvider>())

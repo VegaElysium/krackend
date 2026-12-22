@@ -606,10 +606,13 @@ public sealed class RuntimeEntityFrameworkRepositoryTests
         var instance = Instance(artifact.Id, OrchestrationInstanceStatus.DeadLettered, DateTime.UtcNow.AddDays(-2));
         await instances.Create(instance);
         Assert.NotNull(await instances.TryAcquireLease(instance.Id, "recovering", DateTime.UtcNow, DateTime.UtcNow.AddMinutes(1)));
+        var applicationContext = new RuntimeArtifactApplicationContext();
+        using var reviewed = applicationContext.Begin("runtime-operator", artifact.Id, 7);
         var service = new RuntimeArtifactDeploymentService(artifacts, services.GetRequiredService<IRuntimeStorageUnitOfWork>(),
             Substitute.For<IRuntimeArtifactProjectionScheduler>(), Substitute.For<IRuntimeArtifactCompatibilityValidator>(),
             services.GetRequiredService<IRuntimeIngressConfigurationRepository>(), new DefaultRuntimeArtifactSerializer(), instances,
-            services.GetRequiredService<IRuntimeArtifactDeploymentHistoryRepository>(), services.GetRequiredService<IRuntimeTriggerClaimRepository>());
+            services.GetRequiredService<IRuntimeArtifactDeploymentHistoryRepository>(), services.GetRequiredService<IRuntimeTriggerClaimRepository>(),
+            applicationContext: applicationContext);
         var package = new RuntimeArtifactDeliveryPackage
         {
             ArtifactId = Id.New().ToString(), ArtifactType = "orchestration-version.archived", ReleaseStrategy = "Direct",

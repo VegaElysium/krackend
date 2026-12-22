@@ -12,7 +12,7 @@ public sealed class OrchestratorRuntimeWebUIOptions
     /// </summary>
     public string RoutePrefix { get; set; } = "runtime";
 
-    /// <summary>Optional authorization policy for operator actions in the runtime UI.</summary>
+    /// <summary>Gets or sets the host operator policy; lifecycle management is denied when it is empty.</summary>
     public string ManagePolicy { get; set; } = string.Empty;
 
     /// <summary>

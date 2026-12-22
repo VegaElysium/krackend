@@ -52,12 +52,14 @@ public sealed class RuntimeArtifactLifecycleHttpTests
         builder.Services.AddSingleton(repository);
         builder.Services.AddSingleton(pull);
         builder.Services.AddSingleton(applicationContext);
-        builder.Services.AddOrchestratorRuntimeWebUI();
+        builder.Services.AddAuthorization(options => options.AddPolicy("runtime.manage", policy => policy.RequireAuthenticatedUser().RequireClaim("operator", "true")));
+        builder.Services.AddOrchestratorRuntimeWebUI(options => options.ManagePolicy = "runtime.manage");
         await using var app = builder.Build();
         app.Use(async (http, next) =>
         {
             if (http.Request.Headers["Test-Authenticated"] == "true")
-                http.User = new ClaimsPrincipal(new ClaimsIdentity(new[] { new Claim(ClaimTypes.NameIdentifier, "http-operator") }, "test"));
+                http.User = new ClaimsPrincipal(new ClaimsIdentity(new[] { new Claim(ClaimTypes.NameIdentifier, "http-operator"),
+                    new Claim("operator", http.Request.Headers["Test-Operator"] == "false" ? "false" : "true") }, "test"));
             await next();
         });
         app.MapRazorPages();
@@ -88,6 +90,13 @@ public sealed class RuntimeArtifactLifecycleHttpTests
         Assert.Equal(HttpStatusCode.BadRequest, unconfirmed.StatusCode);
         await pull.DidNotReceive().ApplyAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>());
         form["confirmed"] = "true";
+        client.DefaultRequestHeaders.Add("Test-Operator", "false");
+        using var denied = await client.PostAsync(postUrl, new FormUrlEncodedContent(form));
+        Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
+        using var areaDenied = await client.PostAsync("/OrchestratorRuntime/Artifacts/Lifecycle?handler=Apply", new FormUrlEncodedContent(form));
+        Assert.Equal(HttpStatusCode.Forbidden, areaDenied.StatusCode);
+        await pull.DidNotReceive().ApplyAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>());
+        client.DefaultRequestHeaders.Remove("Test-Operator");
         using var accepted = await client.PostAsync(postUrl, new FormUrlEncodedContent(form));
         Assert.Equal(HttpStatusCode.Redirect, accepted.StatusCode);
         Assert.Equal("http-operator", appliedActor);

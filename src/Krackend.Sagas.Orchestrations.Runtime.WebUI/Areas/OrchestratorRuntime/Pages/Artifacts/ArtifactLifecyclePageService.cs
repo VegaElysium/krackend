@@ -62,7 +62,7 @@ public sealed class ArtifactLifecyclePageService
             throw new InvalidOperationException("The selected lifecycle release is no longer available for this version.");
         // ApplyAsync retrieves the immutable package again and performs the existing
         // checksum, lifecycle, active-instance, transaction and acknowledgement checks.
-        using (_applicationContext.Begin(actorId))
+        using (_applicationContext.Begin(actorId, selection.Artifact.Id, expectedGeneration))
             return await _pull.ApplyAsync(sourceKey, releaseTargetId, cancellationToken);
     }
 

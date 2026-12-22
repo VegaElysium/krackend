@@ -319,21 +319,23 @@ public sealed class RuntimeArtifactDeploymentService : IRuntimeArtifactDeploymen
         }
 
         var now = DateTime.UtcNow;
-        artifact.LifecycleStatus = RuntimeOrchestrationLifecycleStatus.Deprecated;
-        artifact.LastReleaseId = package.ReleaseId ?? string.Empty;
-        artifact.LastControlPlaneArtifactId = package.ArtifactId;
-        artifact.ReleaseStrategy = RuntimeReleaseStrategy.Direct.ToString();
-        artifact.Status = RuntimeOrchestrationArtifactStatus.Pending;
-        artifact.IngressGeneration = Math.Max(artifact.IngressGeneration, 1) + 1;
-        artifact.ProjectionStartedOnUtc = null;
-        artifact.ProjectionCompletedOnUtc = null;
-        artifact.ProjectionFailedOnUtc = null;
-        artifact.ProjectionError = null;
-        artifact.Notes = $"Deprecated from '{sourceKey}' release '{package.ReleaseId}' target '{package.ReleaseTargetId}'.";
-
         await using var transaction = await _unitOfWork.BeginTransactionAsync(cancellationToken);
         using (_unitOfWork.DeferAutoSave())
         {
+            if (_applicationContext?.ExpectedGeneration is not null && !await TryFenceLifecycleAsync(artifact, cancellationToken))
+                return Rejected("The reviewed orchestration version changed or storage cannot fence it. Refresh and review again.");
+            artifact.LifecycleStatus = RuntimeOrchestrationLifecycleStatus.Deprecated;
+            artifact.LastReleaseId = package.ReleaseId ?? string.Empty;
+            artifact.LastControlPlaneArtifactId = package.ArtifactId;
+            artifact.ReleaseStrategy = RuntimeReleaseStrategy.Direct.ToString();
+            artifact.Status = RuntimeOrchestrationArtifactStatus.Pending;
+            artifact.IngressGeneration = Math.Max(artifact.IngressGeneration, 1) + 1;
+            artifact.ProjectionStartedOnUtc = null;
+            artifact.ProjectionCompletedOnUtc = null;
+            artifact.ProjectionFailedOnUtc = null;
+            artifact.ProjectionError = null;
+            artifact.Notes = $"Deprecated from '{sourceKey}' release '{package.ReleaseId}' target '{package.ReleaseTargetId}'.";
+
             await ReleaseTriggersAsync([artifact.Id], cancellationToken);
             await _artifactRepository.Upsert(artifact, cancellationToken);
             await AppendHistoryAsync(artifact, package, now, cancellationToken);
@@ -379,13 +381,8 @@ public sealed class RuntimeArtifactDeploymentService : IRuntimeArtifactDeploymen
         await using var transaction = await _unitOfWork.BeginTransactionAsync(cancellationToken);
         using (_unitOfWork.DeferAutoSave())
         {
-            if (_artifactRepository is IRuntimeArtifactLifecycleFenceRepository fence)
-            {
-                if (!await fence.TryFenceLifecycle(artifact.Id, artifact.IngressGeneration, cancellationToken))
-                    return Rejected("The orchestration version changed while archive was being prepared. Refresh and retry.");
-                await _unitOfWork.SaveChanges(cancellationToken);
-                artifact.IngressGeneration = checked(artifact.IngressGeneration + 1);
-            }
+            if (!await TryFenceLifecycleAsync(artifact, cancellationToken))
+                return Rejected("The reviewed orchestration version changed or storage cannot fence it. Refresh and review again.");
             var hasActiveInstances = _instanceRepository is IOrchestrationArtifactInstanceReader reader
                 ? await reader.HasActiveInstances(artifact.Id, cancellationToken)
                 : (await _instanceRepository.GetRecoverable(int.MaxValue, cancellationToken))
@@ -412,6 +409,20 @@ public sealed class RuntimeArtifactDeploymentService : IRuntimeArtifactDeploymen
         await transaction.CommitAsync(cancellationToken);
         return Accepted(artifact, RuntimeOrchestrationArtifactStatus.Retired,
             $"Artifact '{artifact.OrchestrationDefinitionKey}' v{artifact.Version} was archived and its ingress was removed.");
+    }
+
+    private async Task<bool> TryFenceLifecycleAsync(RuntimeOrchestrationArtifact artifact, CancellationToken cancellationToken)
+    {
+        var reviewed = _applicationContext?.ExpectedGeneration;
+        if (reviewed.HasValue && (_applicationContext.ReviewedArtifactId != artifact.Id || reviewed.Value != artifact.IngressGeneration))
+            return false;
+        if (_artifactRepository is not IRuntimeArtifactLifecycleFenceRepository fence)
+            return !reviewed.HasValue;
+        var expected = reviewed ?? artifact.IngressGeneration;
+        if (!await fence.TryFenceLifecycle(artifact.Id, expected, cancellationToken)) return false;
+        await _unitOfWork.SaveChanges(cancellationToken);
+        artifact.IngressGeneration = checked(expected + 1);
+        return true;
     }
 
     private static bool TryValidatePackage(

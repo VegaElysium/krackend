@@ -21,9 +21,14 @@ It does not delete orchestration history or fabricate an unreviewed package.
    identified version and node. A successful release target means delivery of
    the lifecycle change completed; it does not mean the version is active.
 
-The host owns authentication and authorization. Both lifecycle POST handlers
-require an authenticated user; the host must restrict these routes to its
-authorized operators. Razor forms use antiforgery protection. Runtime records
+The host owns authentication and authorization. The lifecycle page and both POST
+handlers require an authenticated user satisfying the host's configured
+`OrchestratorRuntimeWebUIOptions.ManagePolicy`. An empty policy denies lifecycle
+management; it never falls back to authenticated-only access. The same check
+applies to friendly and area routes. Hydra's local Runtime source already selects
+its `HydraOperator` policy, which requires the Operator role; the deployed matched
+candidate must still demonstrate operator access and non-operator denial during QA.
+Razor forms use antiforgery protection. Runtime records
 the authenticated identifier (`NameIdentifier`, then `sub`, then identity name)
 as `AppliedBy`, never an actor supplied by the form. Lifecycle release creation
 also derives its requester from the authenticated Control Plane user. Existing
@@ -31,6 +36,14 @@ automated delivery can have no interactive operator; that audit field remains
 null instead of inventing one. `PromotedBy` and the promotion timestamp come from
 the original release record. Historical requester values remain historical data.
 Preexisting history rows have no actor and display **Not recorded**.
+
+The scoped application context also carries the reviewed artifact ID and ingress
+generation through package retrieval into the transaction. Both interactive
+lifecycle phases fence that exact generation before changing lifecycle/history
+or ingress. A stale generation or storage provider without transactional lifecycle
+fencing rejects interactive application; refreshing a pending list is not a
+substitute for the transactional check. Acknowledgement-only recovery does not
+perform another mutation or require a new lifecycle fence.
 
 ## Confirmation recovery
 

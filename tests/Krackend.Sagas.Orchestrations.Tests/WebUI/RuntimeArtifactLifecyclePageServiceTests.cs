@@ -71,10 +71,14 @@ public sealed class RuntimeArtifactLifecyclePageServiceTests
         fixture.Pull.ApplyAsync("source", "target", Arg.Any<CancellationToken>()).Returns(result);
 
         string? appliedActor = null;
+        long? appliedGeneration = null;
+        Id? reviewedArtifact = null;
         fixture.Pull.When(x => x.ApplyAsync("source", "target", Arg.Any<CancellationToken>()))
-            .Do(_ => appliedActor = fixture.Context.ActorId);
+            .Do(_ => { appliedActor = fixture.Context.ActorId; appliedGeneration = fixture.Context.ExpectedGeneration; reviewedArtifact = fixture.Context.ReviewedArtifactId; });
         Assert.Same(result, await fixture.Service.ApplyAsync(fixture.Artifact.Id.ToString(), "source", "target", 7, true, actorId: "operator-1"));
         Assert.Equal("operator-1", appliedActor);
+        Assert.Equal(7, appliedGeneration);
+        Assert.Equal(fixture.Artifact.Id, reviewedArtifact);
         Assert.Null(fixture.Context.ActorId);
 
         await fixture.Pull.Received(1).ApplyAsync("source", "target", Arg.Any<CancellationToken>());

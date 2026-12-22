@@ -2,6 +2,8 @@ using Krackend.Sagas.Orchestrations.Runtime.Distribution;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 using System.Security.Claims;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.Extensions.Options;
 
 namespace Krackend.Sagas.Orchestrations.Runtime.WebUI.Areas.OrchestratorRuntime.Pages.Artifacts;
 
@@ -9,10 +11,26 @@ namespace Krackend.Sagas.Orchestrations.Runtime.WebUI.Areas.OrchestratorRuntime.
 public sealed class LifecycleModel : PageModel
 {
     private readonly ArtifactLifecyclePageService _lifecycle;
+    private readonly IAuthorizationService _authorization;
+    private readonly OrchestratorRuntimeWebUIOptions _options;
 
     /// <summary>Creates a lifecycle page with its scoped application service.</summary>
-    public LifecycleModel(ArtifactLifecyclePageService lifecycle)
-        => _lifecycle = lifecycle ?? throw new ArgumentNullException(nameof(lifecycle));
+    public LifecycleModel(ArtifactLifecyclePageService lifecycle, IAuthorizationService authorization,
+        IOptions<OrchestratorRuntimeWebUIOptions> options)
+    {
+        _lifecycle = lifecycle ?? throw new ArgumentNullException(nameof(lifecycle));
+        _authorization = authorization ?? throw new ArgumentNullException(nameof(authorization));
+        _options = options?.Value ?? throw new ArgumentNullException(nameof(options));
+    }
+
+    private async Task<IActionResult> CheckOperatorAsync()
+    {
+        if (User.Identity?.IsAuthenticated != true) return StatusCode(401, "Sign in before managing lifecycle changes.");
+        if (string.IsNullOrWhiteSpace(_options.ManagePolicy))
+            return StatusCode(403, "Lifecycle management requires the host's configured operator policy.");
+        return (await _authorization.AuthorizeAsync(User, null, _options.ManagePolicy)).Succeeded
+            ? null : StatusCode(403, "The operator policy does not permit this lifecycle action.");
+    }
 
     /// <summary>Gets the safe installed-version and pending-release view.</summary>
     public ArtifactLifecyclePage Selection { get; private set; }
@@ -30,6 +48,8 @@ public sealed class LifecycleModel : PageModel
     public async Task<IActionResult> OnGetAsync(string artifactId, string sourceKey = "", [FromQuery] int pendingPage = 1,
         CancellationToken cancellationToken = default)
     {
+        var denied = await CheckOperatorAsync();
+        if (denied is not null) return denied;
         try
         {
             Selection = await _lifecycle.GetPageAsync(artifactId, sourceKey, pendingPage, cancellationToken);
@@ -55,6 +75,8 @@ public sealed class LifecycleModel : PageModel
             : null;
         if (string.IsNullOrWhiteSpace(actor))
             return StatusCode(401, "Sign in before applying a lifecycle change.");
+        var denied = await CheckOperatorAsync();
+        if (denied is not null) return denied;
         try
         {
             var result = await _lifecycle.ApplyAsync(artifactId, sourceKey, releaseTargetId,
@@ -85,8 +107,8 @@ public sealed class LifecycleModel : PageModel
     public async Task<IActionResult> OnPostConfirmAsync(string artifactId, string sourceKey, string releaseTargetId,
         CancellationToken cancellationToken = default)
     {
-        if (User.Identity?.IsAuthenticated != true)
-            return StatusCode(401, "Sign in before confirming a lifecycle change.");
+        var denied = await CheckOperatorAsync();
+        if (denied is not null) return denied;
         try
         {
             await _lifecycle.RetryConfirmationAsync(artifactId, sourceKey, releaseTargetId, cancellationToken);
