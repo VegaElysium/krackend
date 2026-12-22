@@ -372,7 +372,7 @@ public sealed class SpiderOrchestrationPipelineBuilderExtensionsTests
     }
 
     [Fact]
-    public async Task RequestPipelineRoutingReportsFailureAndCompletesWhenBackchannelExists()
+    public async Task RequestPipelineRoutingReportsFailureAndPreservesFailedOutcomeWhenBackchannelExists()
     {
         var client = Substitute.For<IOrchestrationOperationClient>();
         client.ReportFailureAsync(
@@ -590,7 +590,7 @@ public sealed class SpiderOrchestrationPipelineBuilderExtensionsTests
     }
 
     [Fact]
-    public async Task ResponsePipelineReportsFailureAndCompletesWhenBackchannelExists()
+    public async Task ResponsePipelineReportsFailureAndPreservesFailedOutcomeWhenBackchannelExists()
     {
         var client = Substitute.For<IOrchestrationOperationClient>();
         client.ReportFailureAsync(
@@ -679,7 +679,7 @@ public sealed class SpiderOrchestrationPipelineBuilderExtensionsTests
     }
 
     [Fact]
-    public async Task ResponsePipelineRoutingReportsFailureAndCompletesWhenBackchannelExists()
+    public async Task ResponsePipelineRoutingReportsFailureAndPreservesFailedOutcomeWhenBackchannelExists()
     {
         var client = Substitute.For<IOrchestrationOperationClient>();
         client.ReportFailureAsync(

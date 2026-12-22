@@ -11,11 +11,12 @@
   <ItemGroup>
     <PackageReference Include="Pelican.Mediator" Version="2.0.0" />
     <PackageReference Include="Spider.Pipelines" />
-    <PackageReference Include="SquirrelBox" />
+    <PackageReference Include="SquirrelBox" Condition="'$(SquirrelBoxSourceRoot)' == ''" />
   </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\Krackend.Sagas.Orchestrations.Client\Krackend.Sagas.Orchestrations.Client.csproj" />
+    <ProjectReference Include="$(SquirrelBoxSourceRoot)\src\SquirrelBox\SquirrelBox.csproj" Condition="'$(SquirrelBoxSourceRoot)' != ''" />
   </ItemGroup>
 
 </Project>

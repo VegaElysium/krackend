@@ -160,9 +160,8 @@ public static class OrchestrationPipelineBuilderExtensions
                 var client = context.Services.GetRequiredService<IOrchestrationOperationClient>();
                 try
                 {
-                    await client.ReportFailureAsync(
-                        typeof(TRequest),
-                        context.Exception,
+                    await ReportFailureAsync(
+                        client, typeof(TRequest), context.Exception,
                         options,
                         context.CancellationToken);
                 }
@@ -173,7 +172,7 @@ public static class OrchestrationPipelineBuilderExtensions
 
                 if (hasBackchannel)
                 {
-                    context.AsSettable().Success();
+                    context.AsSettable().Failure(new OrchestrationFailureReportedException(context.Exception));
                 }
             });
         });
@@ -295,9 +294,8 @@ public static class OrchestrationPipelineBuilderExtensions
                 var client = context.Services.GetRequiredService<IOrchestrationOperationClient>();
                 try
                 {
-                    await client.ReportFailureAsync(
-                        typeof(TRequest),
-                        context.Exception,
+                    await ReportFailureAsync(
+                        client, typeof(TRequest), context.Exception,
                         new OrchestrationOperationOptions(),
                         context.CancellationToken);
                 }
@@ -308,7 +306,7 @@ public static class OrchestrationPipelineBuilderExtensions
 
                 if (hasBackchannel)
                 {
-                    context.AsSettable().Success();
+                    context.AsSettable().Failure(new OrchestrationFailureReportedException(context.Exception));
                 }
             });
         });
@@ -544,9 +542,8 @@ public static class OrchestrationPipelineBuilderExtensions
                 var client = context.Services.GetRequiredService<IOrchestrationOperationClient>();
                 try
                 {
-                    await client.ReportFailureAsync(
-                        typeof(TRequest),
-                        context.Exception,
+                    await ReportFailureAsync(
+                        client, typeof(TRequest), context.Exception,
                         options,
                         context.CancellationToken);
                 }
@@ -557,7 +554,7 @@ public static class OrchestrationPipelineBuilderExtensions
 
                 if (hasBackchannel)
                 {
-                    context.AsSettable().Success();
+                    context.AsSettable().Failure(new OrchestrationFailureReportedException(context.Exception));
                 }
             });
         });
@@ -679,9 +676,8 @@ public static class OrchestrationPipelineBuilderExtensions
                 var client = context.Services.GetRequiredService<IOrchestrationOperationClient>();
                 try
                 {
-                    await client.ReportFailureAsync(
-                        typeof(TRequest),
-                        context.Exception,
+                    await ReportFailureAsync(
+                        client, typeof(TRequest), context.Exception,
                         new OrchestrationOperationOptions(),
                         context.CancellationToken);
                 }
@@ -692,12 +688,31 @@ public static class OrchestrationPipelineBuilderExtensions
 
                 if (hasBackchannel)
                 {
-                    context.AsSettable().Success();
+                    context.AsSettable().Failure(new OrchestrationFailureReportedException(context.Exception));
                 }
             });
         });
 
         return builder;
+    }
+
+    private static async Task ReportFailureAsync(
+        IOrchestrationOperationClient client,
+        Type requestType,
+        Exception businessException,
+        OrchestrationOperationOptions options,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            await client.ReportFailureAsync(requestType, businessException, options, cancellationToken);
+        }
+        catch (Exception publicationException)
+        {
+            throw new AggregateException(
+                "The business operation and its failure publication both failed; the consumer retains retry ownership.",
+                businessException, publicationException);
+        }
     }
 
     private static OrchestrationOperationOptions CreateMessagingOptions(string topic, string version)

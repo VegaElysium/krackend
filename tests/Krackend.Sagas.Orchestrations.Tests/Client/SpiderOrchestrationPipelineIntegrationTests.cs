@@ -2,6 +2,7 @@ namespace Krackend.Sagas.Orchestrations.Tests.Client;
 
 using Krackend.Sagas.Orchestrations.Abstractions.Runtime.Metadata;
 using Krackend.Sagas.Orchestrations.Client.Publishing;
+using Krackend.Sagas.Orchestrations.Client.Operations;
 using Krackend.Sagas.Orchestrations.Tests.Client.Support;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -116,7 +117,7 @@ public sealed class SpiderOrchestrationPipelineIntegrationTests
     }
 
     [Fact]
-    public async Task NoResponseBridgePublishesFailureAndCompletesPipelineWhenBackchannelExists()
+    public async Task NoResponseBridgePublishesFailureAndPreservesFailedPipelineWhenBackchannelExists()
     {
         var services = new ServiceCollection();
         services.AddSpider();
@@ -138,10 +139,11 @@ public sealed class SpiderOrchestrationPipelineIntegrationTests
         });
 
         var spider = scope.ServiceProvider.GetRequiredService<ISpider>();
-        await spider
+        var failure = await Assert.ThrowsAsync<OrchestrationFailureReportedException>(() => spider
             .AsMediator()
             .UseOrchestration<FailingNoResponsePipelineRequest>()
-            .Send(new FailingNoResponsePipelineRequest("sale-1"), CancellationToken.None);
+            .Send(new FailingNoResponsePipelineRequest("sale-1"), CancellationToken.None));
+        Assert.IsType<InvalidOperationException>(failure.InnerException);
 
         var publisher = (RecordingOrchestrationClientPublisher)scope.ServiceProvider
             .GetRequiredService<IOrchestrationClientPublisher>();

@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk" InitialTargets="ValidateSourceCohortRoot">
+  <PropertyGroup>
+    <IsTestProject>true</IsTestProject>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="10.0.10" />
+    <PackageReference Include="Microsoft.Extensions.Logging" Version="10.0.0" />
+    <PackageReference Include="TurtlePath.Spider" Version="1.6.3" />
+    <ProjectReference Include="..\..\src\Krackend.Sagas.Orchestrations.Client.Spider\Krackend.Sagas.Orchestrations.Client.Spider.csproj" />
+    <ProjectReference Include="..\..\src\Krackend.Sagas.Orchestrations.Client.Messaging.Pigeon\Krackend.Sagas.Orchestrations.Client.Messaging.Pigeon.csproj" />
+    <ProjectReference Include="$(SquirrelBoxSourceRoot)\src\SquirrelBox.Messaging.Pigeon\SquirrelBox.Messaging.Pigeon.csproj" />
+    <ProjectReference Include="$(SquirrelBoxSourceRoot)\src\SquirrelBox.InMemory\SquirrelBox.InMemory.csproj" />
+    <ProjectReference Include="$(SquirrelBoxSourceRoot)\src\SquirrelBox\SquirrelBox.csproj" />
+    <ProjectReference Include="$(SquirrelBoxSourceRoot)\src\SquirrelBox.Mule\SquirrelBox.Mule.csproj" />
+    <Using Include="Xunit" />
+  </ItemGroup>
+  <Target Name="ValidateSourceCohortRoot">
+    <Error Condition="'$(SquirrelBoxSourceRoot)' == ''" Text="Pass -p:SquirrelBoxSourceRoot=&lt;paired SquirrelBox checkout&gt; as a global property to test the source cohort." />
+  </Target>
+</Project>
