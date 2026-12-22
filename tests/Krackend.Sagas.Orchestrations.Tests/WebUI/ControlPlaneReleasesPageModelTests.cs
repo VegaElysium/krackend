@@ -9,6 +9,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 using Microsoft.AspNetCore.Mvc.ViewFeatures;
 using NSubstitute;
+using System.Security.Claims;
 using ArtifactDetailsModel = Krackend.Sagas.Orchestrations.ControlPlane.WebUI.Distribution.Areas.OrchestratorDistribution.Pages.Artifacts.DetailsModel;
 using ReleasesIndexModel = Krackend.Sagas.Orchestrations.ControlPlane.WebUI.Distribution.Areas.OrchestratorDistribution.Pages.Releases.IndexModel;
 
@@ -16,6 +17,39 @@ namespace Krackend.Sagas.Orchestrations.Tests.WebUI;
 
 public sealed class ControlPlaneReleasesPageModelTests
 {
+    [Theory]
+    [InlineData("orchestration-version.deprecated", true)]
+    [InlineData("orchestration-version.archived", true)]
+    [InlineData("orchestration-version.archived", false)]
+    public async Task LifecycleReleaseUsesOnlyAuthenticatedActor(string artifactType, bool authenticated)
+    {
+        var fixture = new Fixture();
+        fixture.ArtifactService.GetById("lifecycle", Arg.Any<CancellationToken>()).Returns(new ArtifactModel
+        {
+            Id = "lifecycle", OrchestrationDefinitionId = "sales.sale.created", ArtifactType = artifactType
+        });
+        var page = fixture.CreatePage();
+        if (authenticated)
+            page.HttpContext.User = new ClaimsPrincipal(new ClaimsIdentity(new[] { new Claim(ClaimTypes.NameIdentifier, "verified-operator") }, "test"));
+        page.Input = new ReleasesIndexModel.ReleaseInput
+        {
+            OrchestrationDefinitionId = "sales.sale.created", ArtifactId = "lifecycle", RequestedBy = "forged-form-actor",
+            Strategy = "Direct", RuntimeNodeIds = ["runtime-enabled"]
+        };
+
+        var result = await page.OnPostCreateAsync();
+
+        if (authenticated)
+        {
+            Assert.IsType<RedirectToPageResult>(result);
+            await fixture.ReleaseService.Received(1).Create(Arg.Is<CreateReleaseInput>(x => x.RequestedBy == "verified-operator"), Arg.Any<CancellationToken>());
+        }
+        else
+        {
+            Assert.Equal(401, Assert.IsType<ObjectResult>(result).StatusCode);
+            await fixture.ReleaseService.DidNotReceive().Create(Arg.Any<CreateReleaseInput>(), Arg.Any<CancellationToken>());
+        }
+    }
     [Fact]
     public async Task ArtifactDetailsLoadsBothRoadmapViewsInsideOnePageModel()
     {
@@ -477,6 +511,7 @@ public sealed class ControlPlaneReleasesPageModelTests
                 CreatedAtUtc = DateTime.UtcNow
             });
         var page = fixture.CreatePage();
+        page.HttpContext.User = new ClaimsPrincipal(new ClaimsIdentity(new[] { new Claim(ClaimTypes.NameIdentifier, "verified-operator") }, "test"));
         page.Input = new ReleasesIndexModel.ReleaseInput
         {
             OrchestrationDefinitionId = "sales.sale.created",

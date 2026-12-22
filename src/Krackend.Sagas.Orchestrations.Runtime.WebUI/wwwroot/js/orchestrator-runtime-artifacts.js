@@ -173,7 +173,8 @@
             result.items.forEach(item => {
                 const entry = make('div', 'mb-2');
                 entry.append(make('strong', '', item.artifactType), make('div', '', `${item.lifecycleStatus} · ${item.runtimeStatus} · ${item.applied} UTC`),
-                    make('small', '', `Release: ${item.releaseId || 'Not available'} · Strategy: ${item.releaseStrategy || '-'}`));
+                    make('small', '', `Release: ${item.releaseId || 'Not available'} · Strategy: ${item.releaseStrategy || '-'}`),
+                    make('div', '', `Applied by: ${item.appliedBy || 'Not recorded'} · Promoted by: ${item.promotedBy || 'Not recorded'}`));
                 historyItems.append(entry);
             });
             historyPage++; historyHasMore = result.hasMore; historyMore.hidden = !historyHasMore;
@@ -191,7 +192,7 @@
         historyItems.replaceChildren(); historyDetails.replaceChildren();
         const details = make('dl', 'od-artifact-details');
         [['Version', item.version], ['Lifecycle', item.lifecycleStatus], ['Runtime state', item.status],
-            ['Ingress', item.isActive ? (item.lifecycleStatus === 'Archived' ? 'Backchannel only' : 'Active') : 'Removed'],
+            ['Ingress', item.lifecycleStatus === 'Archived' ? 'Removed' : item.isActive ? (item.lifecycleStatus === 'Deprecated' ? 'Backchannel only' : 'Active') : 'Removed'],
             ['Trigger reception', item.triggerReception || 'Unavailable'],
             ['Generation', item.ingressGeneration], ['Deployed', `${item.deployed} UTC`], ['Latest release', item.lastReleaseId || '-'],
             ['Control artifact', item.lastControlPlaneArtifactId || '-'], ['Checksum', item.checksum],

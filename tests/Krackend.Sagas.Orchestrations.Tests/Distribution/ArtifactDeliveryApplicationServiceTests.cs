@@ -15,6 +15,43 @@ namespace Krackend.Sagas.Orchestrations.Tests.Distribution;
 public sealed class ArtifactDeliveryApplicationServiceTests
 {
     [Fact]
+    public async Task PullPreservesOriginalReleaseActorAndTimestampAcrossReads()
+    {
+        var state = CreateState(DistributionMode.HybridSync);
+        var service = CreateService(state);
+
+        var first = await service.GetForPull(state.Node.Id.ToString(), state.Target.Id.ToString());
+        var second = await service.GetForPull(state.Node.Id.ToString(), state.Target.Id.ToString());
+
+        Assert.Equal(state.Release.RequestedBy, first.PromotedBy);
+        Assert.Equal(state.Release.CreatedAtUtc, first.PromotedOnUtc);
+        Assert.Equal(first.PromotedBy, second.PromotedBy);
+        Assert.Equal(first.PromotedOnUtc, second.PromotedOnUtc);
+    }
+
+    [Fact]
+    public async Task PullRejectsReleaseProvenanceFromAnotherArtifact()
+    {
+        var state = CreateState(DistributionMode.HybridSync);
+        state.Release.ArtifactId = Id.New();
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => CreateService(state)
+            .GetForPull(state.Node.Id.ToString(), state.Target.Id.ToString()));
+    }
+
+    [Fact]
+    public async Task LegacyTargetWithoutReleaseDoesNotInventAnActorOrTimestamp()
+    {
+        var state = CreateState(DistributionMode.HybridSync);
+        state.Target.ReleaseId = null;
+
+        var package = await CreateService(state).GetForPull(state.Node.Id.ToString(), state.Target.Id.ToString());
+
+        Assert.Empty(package.PromotedBy);
+        Assert.Equal(default, package.PromotedOnUtc);
+    }
+
+    [Fact]
     public async Task PushMakesPullOnlyTargetsAvailableWithoutCallingRuntime()
     {
         var state = CreateState(DistributionMode.RuntimeFetchesFromDesign);
@@ -574,6 +611,11 @@ public sealed class ArtifactDeliveryApplicationServiceTests
             Node = node;
             Artifact = artifact;
             Target = target;
+            Release = new Release
+            {
+                Id = target.ReleaseId!.Value, ArtifactId = artifact.Id,
+                RequestedBy = "release-operator", CreatedAtUtc = new DateTime(2026, 12, 22, 0, 0, 0, DateTimeKind.Utc)
+            };
             RuntimeNodes = new RuntimeNodeRepository(Nodes);
             Artifacts = new ArtifactRepository(ArtifactRows);
             Releases = new ReleaseRepository(this);
@@ -585,6 +627,8 @@ public sealed class ArtifactDeliveryApplicationServiceTests
         public Artifact Artifact { get; }
 
         public ReleaseTarget Target { get; }
+
+        public Release Release { get; }
 
         public Dictionary<Id, RuntimeNode> Nodes { get; } = new();
 
@@ -668,7 +712,7 @@ public sealed class ArtifactDeliveryApplicationServiceTests
             return Task.CompletedTask;
         }
 
-        public Task<Release> GetById(Id promotionId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<Release> GetById(Id promotionId, CancellationToken cancellationToken = default) => Task.FromResult(_state.Release);
 
         public Task<IReadOnlyCollection<ReleasePlanTarget>> GetTargets(Id promotionId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
 

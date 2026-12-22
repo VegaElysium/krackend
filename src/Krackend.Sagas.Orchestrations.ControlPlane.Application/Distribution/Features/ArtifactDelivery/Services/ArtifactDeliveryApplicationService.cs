@@ -10,6 +10,7 @@ using Krackend.Sagas.Orchestrations.ControlPlane.Distribution.Storage;
 
 namespace Krackend.Sagas.Orchestrations.ControlPlane.Application.Distribution;
 
+/// <summary>Delivers immutable artifacts and their recorded release provenance to runtime nodes.</summary>
 public sealed class ArtifactDeliveryApplicationService : IArtifactDeliveryApplicationService
 {
     private const string DefaultRuntimeDeployPath = "runtime/artifacts/deploy";
@@ -270,6 +271,12 @@ public sealed class ArtifactDeliveryApplicationService : IArtifactDeliveryApplic
         Artifact artifact,
         CancellationToken cancellationToken)
     {
+        var release = target.ReleaseId.HasValue
+            ? await _releaseRepository.GetById(target.ReleaseId.Value, cancellationToken)
+            : null;
+        if (target.ReleaseId.HasValue && (release is null || release.Id != target.ReleaseId.Value
+            || release.ArtifactId != target.ArtifactId))
+            throw new InvalidOperationException("The release provenance does not match the target artifact.");
         return new RuntimeArtifactDeliveryPackage
         {
             ReleaseId = target.ReleaseId?.ToString() ?? string.Empty,
@@ -285,8 +292,8 @@ public sealed class ArtifactDeliveryApplicationService : IArtifactDeliveryApplic
             Checksum = artifact.Checksum,
             PayloadJson = artifact.Payload,
             CorrelationId = target.CorrelationId,
-            PromotedBy = "distribution",
-            PromotedOnUtc = DateTime.UtcNow
+            PromotedBy = release?.RequestedBy ?? string.Empty,
+            PromotedOnUtc = release?.CreatedAtUtc ?? default
         };
     }
 

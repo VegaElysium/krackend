@@ -49,6 +49,8 @@ public static class ServiceCollectionExtensions
         services.TryAddSingleton<SignalRRuntimeReactiveEventQueue>();
         services.AddHostedService<SignalRRuntimeReactiveEventDispatcher>();
         services.TryAddScoped<IRuntimeDiagnosticsReader, RuntimeDiagnosticsReader>();
+        services.TryAddScoped<ArtifactLifecyclePageService>();
+        services.TryAddScoped<Krackend.Sagas.Orchestrations.Runtime.Distribution.RuntimeArtifactApplicationContext>();
         services.Replace(ServiceDescriptor.Singleton<IRuntimeReactiveEventPublisher, SignalRRuntimeReactiveEventPublisher>());
         services.TryAddSingleton<IRuntimeStatisticsUpdatePublisher, SignalRStatisticsUpdatePublisher>();
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IRuntimeIngressPresentationDescriptor, DefaultRuntimeIngressPresentationDescriptor>());

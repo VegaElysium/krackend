@@ -1,0 +1,83 @@
+@page
+@using Krackend.Sagas.Orchestrations.Abstractions.Runtime
+@model Krackend.Sagas.Orchestrations.Runtime.WebUI.Areas.OrchestratorRuntime.Pages.Artifacts.LifecycleModel
+@{
+    ViewData["Title"] = "Manage installed version";
+    var selection = Model.Selection;
+    var artifactId = selection.Artifact.Id.ToString();
+    var retiring = selection.Artifact.LifecycleStatus == RuntimeOrchestrationLifecycleStatus.Deprecated;
+    var retired = selection.Artifact.LifecycleStatus == RuntimeOrchestrationLifecycleStatus.Archived;
+    var effect = retiring
+        ? "Retire this version and stop its trigger and response ingress. Retirement is blocked while sagas are still active."
+        : "Stop new instances for this version. Existing sagas keep their response ingress until they finish.";
+}
+@section Head {
+    <link rel="stylesheet" href="~/_content/Krackend.Sagas.Orchestrations.Runtime.WebUI/css/orchestrator-runtime.css" asp-append-version="true" />
+}
+<section class="od-artifact-detail">
+    <h1>Manage @selection.Artifact.OrchestrationDefinitionKey v@selection.Artifact.Version</h1>
+    <p>@(retired ? "This version is retired. Review its inactive ingress and release history." : effect)</p>
+    <p>Changes follow the lifecycle review and release in Control Plane. Select the connection containing the approved change.</p>
+    <a asp-page="./Detail" asp-route-artifactId="@artifactId">Back to installed version</a>
+    @if (!string.IsNullOrWhiteSpace(Model.Outcome))
+    {
+        <p role="status">@Model.Outcome</p>
+    }
+    @if (!string.IsNullOrWhiteSpace(Model.ConfirmationSourceKey) && !string.IsNullOrWhiteSpace(Model.ConfirmationTargetId))
+    {
+        <form method="post" asp-page-handler="Confirm">
+            <input type="hidden" name="artifactId" value="@artifactId" />
+            <input type="hidden" name="sourceKey" value="@Model.ConfirmationSourceKey" />
+            <input type="hidden" name="releaseTargetId" value="@Model.ConfirmationTargetId" />
+            <button type="submit" class="z-button z-button-primary">Retry Control Plane confirmation</button>
+        </form>
+    }
+    @if (!retired)
+    {
+    <form method="get">
+        <input type="hidden" name="artifactId" value="@artifactId" />
+        <label for="lifecycle-source">Control Plane</label>
+        <select id="lifecycle-source" name="sourceKey" required>
+            <option value="">Select a connection</option>
+            @foreach (var source in selection.Sources)
+            {
+                <option value="@source.Key" selected="@(source.Key == selection.SourceKey)">@source.Name</option>
+            }
+        </select>
+        <button type="submit" class="z-button z-button-primary">Load approved changes</button>
+    </form>
+    }
+    @if (selection.Sources.Count == 0)
+    {
+        <p role="status">No enabled Control Plane connection is available.</p>
+    }
+    else if (!string.IsNullOrWhiteSpace(selection.SourceKey) && selection.Changes.Count == 0)
+    {
+        <p role="status">No applicable approved change is available on this page. Request the lifecycle review and release in Control Plane, then refresh or check the next page.</p>
+    }
+    @foreach (var change in selection.Changes)
+    {
+        <article class="od-artifact-summary">
+            <h2>@(retiring ? "Retire version" : "Stop new instances")</h2>
+            <p>@effect</p>
+            <p>Promoted by @(string.IsNullOrWhiteSpace(change.PromotedBy) ? "Not recorded" : change.PromotedBy) · @(change.PromotedOnUtc == default ? "Not recorded" : change.PromotedOnUtc.ToString("u"))</p>
+            <form method="post" asp-page-handler="Apply">
+                <input type="hidden" name="artifactId" value="@artifactId" />
+                <input type="hidden" name="sourceKey" value="@selection.SourceKey" />
+                <input type="hidden" name="releaseTargetId" value="@change.ReleaseTargetId" />
+                <input type="hidden" name="expectedGeneration" value="@selection.Artifact.IngressGeneration" />
+                <input type="hidden" name="pendingPage" value="@selection.PageNumber" />
+                <label><input type="checkbox" name="confirmed" value="true" required /> I confirm this change to the displayed version.</label>
+                <button type="submit" class="z-button z-button-primary">@(retiring ? "Retire version" : "Stop new instances")</button>
+            </form>
+        </article>
+    }
+    @if (selection.PageNumber > 1)
+    {
+        <a asp-route-artifactId="@artifactId" asp-route-sourceKey="@selection.SourceKey" asp-route-pendingPage="@(selection.PageNumber - 1)">Previous page</a>
+    }
+    @if (selection.PageNumber < selection.TotalPages)
+    {
+        <a asp-route-artifactId="@artifactId" asp-route-sourceKey="@selection.SourceKey" asp-route-pendingPage="@(selection.PageNumber + 1)">Next page</a>
+    }
+</section>

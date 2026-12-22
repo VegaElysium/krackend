@@ -112,7 +112,7 @@ public sealed class IndexModel : PageModel
         var result = await catalog.GetPage(id, page, pageSize, cancellationToken);
         return new JsonResult(new
         {
-            items = result.Items.Select(x => new { x.ArtifactType, x.ReleaseId, x.ReleaseStrategy,
+            items = result.Items.Select(x => new { x.ArtifactType, x.ReleaseId, x.ReleaseStrategy, x.AppliedBy, x.PromotedBy,
                 lifecycleStatus = x.LifecycleStatus.ToString(), runtimeStatus = x.RuntimeStatus.ToString(),
                 applied = x.AppliedOnUtc.ToString("yyyy-MM-dd HH:mm:ss") }),
             totalCount = result.TotalCount, hasMore = (long)result.PageNumber * result.PageSize < result.TotalCount

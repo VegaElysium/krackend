@@ -25,6 +25,10 @@
 
 @if (artifact is not null)
 {
+@if (TempData["Outcome"] is string lifecycleOutcome && !string.IsNullOrWhiteSpace(lifecycleOutcome))
+{
+    <p role="status" class="od-artifact-view-error">@lifecycleOutcome</p>
+}
 <section class="od-artifact-detail" data-artifact-detail data-artifact-id="@artifactId">
     <header class="od-artifact-summary" title="Checksum @artifact.ArtifactChecksum.Value">
         <div class="od-artifact-detail-identity">
@@ -57,6 +61,7 @@
     </header>
 
     <nav class="od-artifact-detail-tabs" aria-label="Artifact views">
+        <a asp-page="./Lifecycle" asp-route-artifactId="@artifactId">Manage version</a>
         <a asp-page="./Detail" asp-route-artifactId="@artifactId" asp-route-view="roadmap" aria-current="@(Model.View == "roadmap" ? "page" : null)">
             <i class="bi bi-diagram-3" aria-hidden="true"></i> Roadmap
         </a>

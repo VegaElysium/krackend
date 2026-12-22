@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using System.Security.Claims;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 using Krackend.Sagas.Orchestrations.ControlPlane.Application.Distribution;
@@ -6,6 +7,7 @@ using Krackend.Sagas.Orchestrations.ControlPlane.Distribution.Enums;
 
 namespace Krackend.Sagas.Orchestrations.ControlPlane.WebUI.Distribution.Areas.OrchestratorDistribution.Pages.Releases;
 
+/// <summary>Manages reviewed artifact releases and runtime delivery.</summary>
 public sealed class IndexModel : PageModel
 {
     private readonly IReleaseApplicationService _promotionService;
@@ -180,6 +182,16 @@ public sealed class IndexModel : PageModel
         }
         SelectedArtifact = selectedArtifact;
 
+        var requestedBy = Input.RequestedBy;
+        if (selectedArtifact.ArtifactType is "orchestration-version.deprecated" or "orchestration-version.archived")
+        {
+            requestedBy = User.Identity?.IsAuthenticated == true
+                ? User.FindFirst(ClaimTypes.NameIdentifier)?.Value ?? User.FindFirst("sub")?.Value ?? User.Identity.Name
+                : null;
+            if (string.IsNullOrWhiteSpace(requestedBy) || requestedBy.Length > 256 || requestedBy.Any(char.IsControl))
+                return StatusCode(401, "Sign in before creating a lifecycle release.");
+        }
+
         var strategy = NormalizeReleaseStrategy(Input.Strategy);
         if (strategy is null)
         {
@@ -206,7 +218,7 @@ public sealed class IndexModel : PageModel
 
         try
         {
-            await _promotionService.Create(new CreateReleaseInput(Input.ArtifactId, Input.RequestedBy, strategy, ids, Input.Notes), cancellationToken);
+            await _promotionService.Create(new CreateReleaseInput(Input.ArtifactId, requestedBy, strategy, ids, Input.Notes), cancellationToken);
         }
         catch (InvalidOperationException ex)
         {

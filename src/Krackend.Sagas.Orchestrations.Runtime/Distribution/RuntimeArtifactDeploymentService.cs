@@ -28,6 +28,7 @@ public sealed class RuntimeArtifactDeploymentService : IRuntimeArtifactDeploymen
     private readonly IRuntimeTriggerClaimRepository _triggerClaimRepository;
     private readonly IRuntimeIngressConfigurationKeyBuilder _ingressKeyBuilder;
     private readonly RuntimeArtifactSnapshotCache _artifactCache;
+    private readonly RuntimeArtifactApplicationContext _applicationContext;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="RuntimeArtifactDeploymentService"/> class.
@@ -43,7 +44,8 @@ public sealed class RuntimeArtifactDeploymentService : IRuntimeArtifactDeploymen
         IRuntimeArtifactDeploymentHistoryRepository deploymentHistoryRepository,
         IRuntimeTriggerClaimRepository triggerClaimRepository,
         IRuntimeIngressConfigurationKeyBuilder ingressKeyBuilder = null,
-        RuntimeArtifactSnapshotCache artifactCache = null)
+        RuntimeArtifactSnapshotCache artifactCache = null,
+        RuntimeArtifactApplicationContext applicationContext = null)
     {
         _artifactRepository = artifactRepository ?? throw new ArgumentNullException(nameof(artifactRepository));
         _unitOfWork = unitOfWork ?? throw new ArgumentNullException(nameof(unitOfWork));
@@ -56,6 +58,7 @@ public sealed class RuntimeArtifactDeploymentService : IRuntimeArtifactDeploymen
         _triggerClaimRepository = triggerClaimRepository ?? throw new ArgumentNullException(nameof(triggerClaimRepository));
         _ingressKeyBuilder = ingressKeyBuilder ?? new DefaultRuntimeIngressConfigurationKeyBuilder();
         _artifactCache = artifactCache;
+        _applicationContext = applicationContext;
     }
 
     /// <inheritdoc />
@@ -783,7 +786,9 @@ public sealed class RuntimeArtifactDeploymentService : IRuntimeArtifactDeploymen
             ReleaseStrategy = artifact.ReleaseStrategy,
             LifecycleStatus = artifact.LifecycleStatus,
             RuntimeStatus = artifact.Status,
-            AppliedOnUtc = appliedOnUtc
+            AppliedOnUtc = appliedOnUtc,
+            AppliedBy = _applicationContext?.ActorId,
+            PromotedBy = string.IsNullOrWhiteSpace(package.PromotedBy) ? null : package.PromotedBy
         }, cancellationToken);
 
     private static HashSet<string> GetTriggerIdentities(OrchestrationArtifact artifact)

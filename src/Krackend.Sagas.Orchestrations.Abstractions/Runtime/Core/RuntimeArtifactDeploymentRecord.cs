@@ -39,4 +39,8 @@ public sealed class RuntimeArtifactDeploymentRecord
 
     /// <summary>Gets or sets when this runtime applied the artifact.</summary>
     public DateTime AppliedOnUtc { get; set; }
+    /// <summary>Gets or sets the authenticated interactive actor; null means no interactive actor was recorded.</summary>
+    public string AppliedBy { get; set; }
+    /// <summary>Gets or sets the actor recorded by the source release; null means legacy provenance is unavailable.</summary>
+    public string PromotedBy { get; set; }
 }

@@ -505,7 +505,9 @@ public sealed class RuntimeArtifactDeploymentServiceTests
         var scheduler = new RecordingRuntimeArtifactProjectionScheduler();
         var history = new RecordingRuntimeArtifactDeploymentHistoryRepository();
         var versionId = Id.New();
-        var service = CreateService(repository, scheduler, history: history);
+        var context = new RuntimeArtifactApplicationContext();
+        using var actorScope = context.Begin("runtime-operator");
+        var service = CreateService(repository, scheduler, history: history, applicationContext: context);
         var deployed = CreatePackage("sales.sale.created", Version, "checksum-a", versionId);
         deployed.ArtifactType = "orchestration-version.new";
         deployed.ReleaseId = Id.New().ToString();
@@ -540,6 +542,8 @@ public sealed class RuntimeArtifactDeploymentServiceTests
             ["orchestration-version.new", "orchestration-version.deprecated", "orchestration-version.archived"],
             history.Records.Select(x => x.ArtifactType));
         Assert.All(history.Records, record => Assert.NotEqual(string.Empty, record.ReleaseId));
+        Assert.All(history.Records, record => Assert.Equal("runtime-operator", record.AppliedBy));
+        Assert.All(history.Records, record => Assert.Equal("tests", record.PromotedBy));
         Assert.Equal(RuntimeOrchestrationLifecycleStatus.Archived, history.Records.Last().LifecycleStatus);
         Assert.Equal(runtimeArtifact.Id, history.Records.Last().RuntimeOrchestrationArtifactId);
     }
@@ -1165,7 +1169,8 @@ public sealed class RuntimeArtifactDeploymentServiceTests
         RecordingRuntimeIngressConfigurationRepository? ingress = null,
         IOrchestrationInstanceRepository? instances = null,
         RecordingRuntimeArtifactDeploymentHistoryRepository? history = null,
-        IRuntimeTriggerClaimRepository? triggerClaims = null)
+        IRuntimeTriggerClaimRepository? triggerClaims = null,
+        RuntimeArtifactApplicationContext? applicationContext = null)
     {
         if (instances is null)
         {
@@ -1182,7 +1187,7 @@ public sealed class RuntimeArtifactDeploymentServiceTests
             new DefaultRuntimeArtifactSerializer(),
             instances,
             history ?? new RecordingRuntimeArtifactDeploymentHistoryRepository(),
-            triggerClaims ?? new RecordingRuntimeTriggerClaimRepository());
+            triggerClaims ?? new RecordingRuntimeTriggerClaimRepository(), applicationContext: applicationContext);
     }
 
     private static RuntimeOrchestrationArtifact CreateRuntimeArtifact(

@@ -346,6 +346,8 @@ public sealed class RuntimeDbContext : DbContext
         builder.Property(x => x.ReleaseStrategy).HasMaxLength(64).IsRequired();
         builder.Property(x => x.LifecycleStatus).HasConversion<string>().HasMaxLength(64).IsRequired();
         builder.Property(x => x.RuntimeStatus).HasConversion<string>().HasMaxLength(64).IsRequired().IsConcurrencyToken();
+        builder.Property(x => x.AppliedBy).HasMaxLength(256).IsRequired(false);
+        builder.Property(x => x.PromotedBy).HasMaxLength(256).IsRequired(false);
         builder.HasIndex(x => new { x.OrchestrationDefinitionKey, x.AppliedOnUtc });
         builder.HasIndex(x => x.ControlPlaneArtifactId).IsUnique();
         builder.HasIndex(x => x.ReleaseId);

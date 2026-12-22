@@ -1,4 +1,6 @@
 using Krackend.Sagas.Orchestrations.Abstractions.Runtime.Reactive;
+using Krackend.Sagas.Orchestrations.Abstractions.Runtime.Storage;
+using Krackend.Sagas.Orchestrations.Runtime.Distribution;
 using Krackend.Sagas.Orchestrations.ControlPlane.Application.Design;
 using Krackend.Sagas.Orchestrations.ControlPlane.Storage.EntityFramework.Infrastructure;
 using Krackend.Sagas.Orchestrations.ControlPlane.WebUI;
@@ -551,7 +553,7 @@ public sealed class WebUINavigationTests
         using var provider = services.BuildServiceProvider();
         var options = provider.GetRequiredService<IOptions<RazorPagesOptions>>().Value;
 
-        Assert.Equal(31, options.Conventions.Count);
+        Assert.Equal(32, options.Conventions.Count);
     }
 
     [Fact]
@@ -585,6 +587,8 @@ public sealed class WebUINavigationTests
 
         builder.Services.AddLogging();
         builder.Services.AddScoped<IRuntimeDiagnosticsReader, NoopRuntimeDiagnosticsReader>();
+        builder.Services.AddSingleton(Substitute.For<IRuntimeArtifactRepository>());
+        builder.Services.AddSingleton(Substitute.For<IControlPlaneArtifactPullService>());
         RuntimeWebUiServices.AddOrchestratorRuntimeWebUI(builder.Services, options => options.RoutePrefix = "runtime");
 
         await using var app = builder.Build();
@@ -604,6 +608,7 @@ public sealed class WebUINavigationTests
         Assert.Contains("runtime/instances/{instanceId}", routes);
         Assert.Contains("runtime/history", routes);
         Assert.Contains("runtime/artifacts", routes);
+        Assert.Contains("runtime/artifacts/{artifactId}/lifecycle", routes);
         Assert.Contains("runtime/design-nodes", routes);
         Assert.Contains("runtime/design-nodes/releases", routes);
     }
@@ -618,6 +623,8 @@ public sealed class WebUINavigationTests
 
         builder.Services.AddLogging();
         builder.Services.AddScoped<IRuntimeDiagnosticsReader, NoopRuntimeDiagnosticsReader>();
+        builder.Services.AddSingleton(Substitute.For<IRuntimeArtifactRepository>());
+        builder.Services.AddSingleton(Substitute.For<IControlPlaneArtifactPullService>());
         RuntimeWebUiServices.AddOrchestratorRuntimeWebUI(builder.Services, options => options.RoutePrefix = " ");
 
         await using var app = builder.Build();
