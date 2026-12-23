@@ -13,16 +13,17 @@
     };
     const typeLabel = type => ({
         'orchestration-version.new': 'New version',
-        'orchestration-version-snapshot': 'New version',
-        'orchestration-version.deprecated': 'Deprecate',
-        'orchestration-version.archived': 'Archive'
+        'orchestration-version-snapshot': 'Snapshot',
+        'orchestration-version.deprecated': 'Deprecated',
+        'orchestration-version.archived': 'Archived'
     })[type] || type || 'Artifact';
     const effect = type => ({
         'New version': 'Install a new orchestration version in this runtime.',
-        'Deprecate': 'Deprecate the installed orchestration version.',
-        'Archive': 'Archive the deprecated orchestration version.'
+        'Snapshot': 'Install this orchestration snapshot in the runtime.',
+        'Deprecated': 'Deprecate the installed orchestration version.',
+        'Archived': 'Archive the deprecated orchestration version.'
     })[typeLabel(type)] || 'Apply this artifact to the runtime.';
-    const badgeClass = type => ({ 'New version': 'z-badge-success', 'Deprecate': 'z-badge-warning', 'Archive': 'z-badge-danger' })[typeLabel(type)] || '';
+    const badgeClass = type => ({ 'New version': 'z-badge-success', 'Deprecated': 'z-badge-warning', 'Archived': 'z-badge-danger' })[typeLabel(type)] || '';
     const formatDate = value => {
         if (!value || String(value).startsWith('0001-01-01')) return '-';
         const date = new Date(value);

@@ -1,18 +1,17 @@
 @page
 @model Krackend.Sagas.Orchestrations.ControlPlane.WebUI.Design.Areas.OrchestratorDesign.Pages.OrchestrationVersions.DetailsModel
 @using Krackend.Sagas.Orchestrations.WebUI.Roadmaps
+@using Krackend.Sagas.Orchestrations.ControlPlane.WebUI.Design.Infrastructure
 @{
     string VersionLabel()
-        => string.IsNullOrWhiteSpace(Model.SelectedVersion?.Version)
-            ? "Draft roadmap"
-            : $"Roadmap {Model.SelectedVersion.Version}";
+        => $"Roadmap {Model.SelectedVersion?.ToDisplayVersion() ?? "Not assigned"}";
 
     ViewData["Title"] = $"{Model.Orchestration?.Name ?? "Orchestration"} · {VersionLabel()}";
 }
 
 @if (!Model.CanEdit)
 {
-    <div class="alert alert-secondary">This version is read-only because its status is @Model.SelectedVersion?.Status.</div>
+    <div class="alert alert-secondary">This version is read-only because its status is @(Model.SelectedVersion?.Status.ToDisplayLabel()).</div>
 }
 
 <section class="od-designer-workspace"
@@ -81,7 +80,7 @@
         <section>
             <h3>Identity</h3>
             <dl class="od-designer-property-list">
-                <div><dt>Status</dt><dd>@Model.SelectedVersion?.Status</dd></div>
+                <div><dt>Status</dt><dd>@(Model.SelectedVersion?.Status.ToDisplayLabel())</dd></div>
                 <div><dt>Label</dt><dd>@(string.IsNullOrWhiteSpace(Model.SelectedVersion?.VersionLabel) ? "Not assigned" : Model.SelectedVersion.VersionLabel)</dd></div>
                 <div><dt>Checksum</dt><dd>@(string.IsNullOrWhiteSpace(Model.SelectedVersion?.Checksum) ? "Pending generation" : Model.SelectedVersion.Checksum)</dd></div>
             </dl>
@@ -90,9 +89,11 @@
             <h3>Instance lifetime</h3>
             <label>Maximum lifetime <span>seconds</span>
                 <input type="number" name="maxInstanceDurationSeconds" min="0" value="@Model.SelectedVersion?.MaxInstanceDurationSeconds" placeholder="Runtime default" disabled="@(!Model.CanEdit)" />
+                <small data-policy-default="maximum">@(Model.SelectedVersion?.MaxInstanceDurationSeconds is { } maximum ? maximum == 0 ? "Effective: expiration disabled (0 seconds)." : $"Effective version override: {maximum} seconds." : "Inherits the target Runtime default. Built-in default: 86400 seconds; Runtime configuration may override it.")</small>
             </label>
             <label>Idle window <span>seconds</span>
                 <input type="number" name="idleDurationSeconds" min="1" value="@Model.SelectedVersion?.IdleDurationSeconds" placeholder="Runtime default" disabled="@(!Model.CanEdit)" />
+                <small data-policy-default="idle">@(Model.SelectedVersion?.IdleDurationSeconds is { } idle ? $"Effective version override: {idle} seconds." : "Inherits the target Runtime default. Built-in default: 1200 seconds; Runtime configuration may override it.")</small>
             </label>
             <small>Blank values inherit runtime defaults. A maximum lifetime of 0 disables expiration.</small>
         </section>

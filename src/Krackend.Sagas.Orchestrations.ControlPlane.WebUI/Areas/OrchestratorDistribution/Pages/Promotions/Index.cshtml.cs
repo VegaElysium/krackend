@@ -365,9 +365,10 @@ public sealed class IndexModel : PageModel
 
     private static string ArtifactTypeLabel(string artifactType) => artifactType?.ToLowerInvariant() switch
     {
-        "orchestration-version.new" or "orchestration-version-snapshot" => "New version",
-        "orchestration-version.deprecated" => "Deprecate",
-        "orchestration-version.archived" => "Archive",
+        "orchestration-version.new" => "New version",
+        "orchestration-version-snapshot" => "Snapshot",
+        "orchestration-version.deprecated" => "Deprecated",
+        "orchestration-version.archived" => "Archived",
         _ => string.IsNullOrWhiteSpace(artifactType) ? "Artifact" : artifactType
     };
 }

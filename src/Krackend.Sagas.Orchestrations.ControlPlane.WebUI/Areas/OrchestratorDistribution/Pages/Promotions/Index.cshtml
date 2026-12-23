@@ -273,9 +273,9 @@ else
     const artifactPicker = { page: 0, hasMore: true, loading: false, generation: 0, selected: null };
     const artifactTypeLabel = type => ({
         'orchestration-version.new': 'New version',
-        'orchestration-version-snapshot': 'New version',
-        'orchestration-version.deprecated': 'Deprecate',
-        'orchestration-version.archived': 'Archive'
+        'orchestration-version-snapshot': 'Snapshot',
+        'orchestration-version.deprecated': 'Deprecated',
+        'orchestration-version.archived': 'Archived'
     })[type] || type || 'Artifact';
     const selectArtifact = artifact => {
         artifactPicker.selected = artifact;

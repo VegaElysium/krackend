@@ -42,7 +42,7 @@
         @await Component.InvokeAsync("KrackendAgGrid", new KrackendGridOptions {
             Id = "orchestration-versions-grid", AriaLabel = "orchestration versions", Binding = new KrackendGridBinding { Source = Url.Page(null, "Versions", new { orchestrationId = Model.OrchestrationId }) },
             PageSize = 25,
-            Columns = [new("version", "Version", false), new("versionLabel", "Label", false), new("statusLabel", "Status", false), new("createdOnUtc", "Created", false), new("actions", "Actions", false)]
+            Columns = [new("version", "Version", false), new("versionLabel", "Label", false), new("statusLabel", "Version state", false), new("createdOnUtc", "Created", false), new("actions", "Actions", false)]
         })
     </div>
     <div data-version-cards-view hidden>

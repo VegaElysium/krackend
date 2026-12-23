@@ -334,9 +334,10 @@
         wrapper.append(header);
         return wrapper;
     };
-    const field = (label, input, wide = false) => {
+    const field = (label, input, wide = false, help = '') => {
         const wrapper = el('label', `od-element-editor-field${wide ? ' is-wide' : ''}${input?.type === 'checkbox' ? ' is-checkbox' : ''}`);
         wrapper.append(document.createTextNode(label), input);
+        if (help) wrapper.append(el('small', 'od-item-meta', help));
         return wrapper;
     };
     const toggleField = (label, description, control, wide = false) => {
@@ -432,6 +433,17 @@
         wrapper.append(heading, fields);
         refresh();
         return { element: wrapper, state, onStateChanged: listener => listeners.push(listener) };
+    };
+    const warnZeroRetries = (policy, retries) => {
+        const warning = el('p', 'alert alert-warning', 'Retry is enabled with 0 retries. Only the original attempt will run.');
+        warning.setAttribute('role', 'status');
+        warning.dataset.retryZeroWarning = '';
+        const refresh = () => { warning.hidden = !policy.state.value || Number(retries.value || 0) !== 0; };
+        retries.addEventListener('input', refresh);
+        retries.addEventListener('change', refresh);
+        policy.onStateChanged(refresh);
+        policy.element.append(warning);
+        refresh();
     };
     const taskWizard = steps => {
         const wizard = el('div', 'od-task-wizard');
@@ -698,8 +710,9 @@
             'Control how transient failures are retried before the task is considered unsuccessful.',
             'bi-arrow-repeat',
             hidden.HasRetryPolicy.value === 'true',
-            [field('Strategy', retryStrategy), field('Retries', retries), field('Delay in seconds', retryDelay), field('Retryable error codes', retryCodes.element, true)],
+            [field('Strategy', retryStrategy, false, 'Default: Fixed.'), field('Retries', retries, false, 'Default: 0 retries after the original attempt.'), field('Delay in seconds', retryDelay, false, 'Default: 1 second.'), field('Retryable error codes', retryCodes.element, true)],
             configured => { hidden.HasRetryPolicy.value = String(configured); });
+        warnZeroRetries(retryPolicy, retries);
         const timeoutPolicy = policyEditor(
             'Timeout policy',
             'Define what happens when the task does not complete within its expected window.',
@@ -1255,7 +1268,8 @@
             'Control how transient failures are retried before the recovery task is considered unsuccessful.',
             'bi-arrow-repeat',
             value(payload, 'hasRetryPolicy', false),
-            [field('Strategy', retryStrategy), field('Retries', retries), field('Delay in seconds', retryDelay), field('Retryable errors', retryCodes.element, true), toggleField('Stop on non-retryable error', 'Do not retry errors outside the configured list.', retryStop, true)]);
+            [field('Strategy', retryStrategy, false, 'Default: Fixed.'), field('Retries', retries, false, 'Default: 0 retries after the original attempt.'), field('Delay in seconds', retryDelay, false, 'Default: 1 second.'), field('Retryable errors', retryCodes.element, true), toggleField('Stop on non-retryable error', 'Do not retry errors outside the configured list.', retryStop, true)]);
+        warnZeroRetries(retry, retries);
         const timeout = policyEditor(
             'Timeout policy',
             'Define what happens when the recovery task does not complete within its expected window.',

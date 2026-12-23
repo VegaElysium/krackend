@@ -12,9 +12,10 @@
     };
     var artifact = Model.SelectedArtifact;
     var typeLabel = artifact?.ArtifactType switch {
-        "orchestration-version.new" or "orchestration-version-snapshot" => "New version",
-        "orchestration-version.deprecated" => "Deprecate",
-        "orchestration-version.archived" => "Archive",
+        "orchestration-version.new" => "New version",
+        "orchestration-version-snapshot" => "Snapshot",
+        "orchestration-version.deprecated" => "Deprecated",
+        "orchestration-version.archived" => "Archived",
         _ => artifact?.ArtifactType ?? "Artifact"
     };
 }

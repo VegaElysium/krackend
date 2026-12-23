@@ -68,7 +68,7 @@
         identity.append(facts); form.append(identity);
         const configuration = make('section', 'od-element-editor-section');
         const configHeader = document.createElement('header'); const configCopy = document.createElement('div');
-        configCopy.append(make('h3', '', 'Draft properties'), make('p', '', editable ? 'These values travel with the version.' : 'Deployed versions are read-only.')); configHeader.append(configCopy); configuration.append(configHeader);
+        configCopy.append(make('h3', '', editable ? 'Draft properties' : 'Version properties'), make('p', '', editable ? 'These values travel with the version.' : 'Deployed versions are read-only.')); configHeader.append(configCopy); configuration.append(configHeader);
         const fields = make('div', 'od-element-editor-grid');
         const label = document.createElement('input'); label.value = item.versionLabel || ''; label.disabled = !editable;
         const description = document.createElement('textarea'); description.value = item.description || ''; description.disabled = !editable;
@@ -77,7 +77,16 @@
         const idle = document.createElement('input'); idle.type = 'number'; idle.min = '1'; idle.value = item.idleDurationSeconds ?? ''; idle.placeholder = 'Runtime default'; idle.disabled = !editable;
         const descriptionField = versionField('Description', description); descriptionField.classList.add('is-wide');
         const notesField = versionField('Deployment notes', notes); notesField.classList.add('is-wide');
-        fields.append(versionField('Label', label), versionField('Maximum lifetime (seconds)', maximum), versionField('Idle window (seconds)', idle), descriptionField, notesField);
+        const maximumField = versionField('Maximum lifetime (seconds)', maximum);
+        const idleField = versionField('Idle window (seconds)', idle);
+        const showLifetime = () => maximum.value === '' ? 'Inherits the target Runtime default. Built-in default: 86400 seconds; Runtime configuration may override it.' : Number(maximum.value) === 0 ? 'Effective: expiration disabled (0 seconds).' : `Effective version override: ${maximum.value} seconds.`;
+        const showIdle = () => idle.value === '' ? 'Inherits the target Runtime default. Built-in default: 1200 seconds; Runtime configuration may override it.' : `Effective version override: ${idle.value} seconds.`;
+        const maximumHint = make('small', 'od-item-meta', showLifetime());
+        const idleHint = make('small', 'od-item-meta', showIdle());
+        maximum.addEventListener('input', () => { maximumHint.textContent = showLifetime(); });
+        idle.addEventListener('input', () => { idleHint.textContent = showIdle(); });
+        maximumField.append(maximumHint); idleField.append(idleHint);
+        fields.append(versionField('Label', label), maximumField, idleField, descriptionField, notesField);
         configuration.append(fields); form.append(configuration);
         if (editable) {
             const footer = make('footer', 'od-element-editor-footer'); const statusText = make('span', 'od-item-meta', 'Changes apply to this draft only.'); const buttons = document.createElement('div');
