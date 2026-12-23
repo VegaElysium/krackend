@@ -115,13 +115,8 @@ internal sealed class TaskExecutionAttemptRepository : RuntimeRepositoryBase, IT
         var results = new List<TaskExecutionAttempt>();
         foreach (var batch in taskExecutionIds.Distinct().Chunk(200))
         {
-            results.AddRange(await DbContext.TaskExecutionAttempts.AsNoTracking()
-                .Where(x => batch.Contains(x.TaskExecutionId)).ToArrayAsync(cancellationToken));
-            var tasks = await DbContext.TaskExecutions.AsNoTracking()
-                .Where(x => batch.Contains(x.Id)).ToArrayAsync(cancellationToken);
-            foreach (var task in tasks)
-                if (EmbeddedTaskTransportState.TryReadAttempt(task, out var embedded)
-                    && results.All(attempt => attempt.Id != embedded.Id)) results.Add(embedded);
+            var attempts = DbContext.TaskExecutionAttempts.AsNoTracking().Where(x => batch.Contains(x.TaskExecutionId));
+            results.AddRange(await ReadAttemptBatch(attempts, batch, summariesOnly: false, cancellationToken));
         }
         return results.Concat(await ReadHot(taskExecutionIds, cancellationToken))
             .GroupBy(attempt => attempt.Id).Select(group => group.Last()).ToArray();
@@ -135,44 +130,98 @@ internal sealed class TaskExecutionAttemptRepository : RuntimeRepositoryBase, IT
         var results = new List<TaskExecutionAttempt>();
         foreach (var batch in taskExecutionIds.Distinct().Chunk(200))
         {
-            var rows = await DbContext.TaskExecutionAttempts.AsNoTracking()
-                .Where(x => batch.Contains(x.TaskExecutionId))
-                .Select(x => new
-                {
-                    x.Id, x.TaskExecutionId, x.DispatchId, x.AttemptNumber, x.Status, x.StartedOnUtc, x.WaitingSinceUtc,
-                    x.CompletedOnUtc, x.FailedOnUtc, x.TimedOutOnUtc, x.ErrorCode, x.ErrorMessage
-                }).ToArrayAsync(cancellationToken);
-            results.AddRange(rows.Select(x => new TaskExecutionAttempt
-            {
-                Id = x.Id, TaskExecutionId = x.TaskExecutionId, DispatchId = x.DispatchId, AttemptNumber = x.AttemptNumber,
-                Status = x.Status, StartedOnUtc = x.StartedOnUtc, WaitingSinceUtc = x.WaitingSinceUtc,
-                CompletedOnUtc = x.CompletedOnUtc, FailedOnUtc = x.FailedOnUtc, TimedOutOnUtc = x.TimedOutOnUtc,
-                ErrorCode = x.ErrorCode, ErrorMessage = x.ErrorMessage
-            }));
-            var tasks = await DbContext.TaskExecutions.AsNoTracking()
-                .Where(x => batch.Contains(x.Id)).ToArrayAsync(cancellationToken);
-            foreach (var task in tasks)
-                if (EmbeddedTaskTransportState.TryReadAttempt(task, out var embedded)
-                    && results.All(attempt => attempt.Id != embedded.Id))
-                    results.Add(new TaskExecutionAttempt
-                    {
-                        Id = embedded.Id, TaskExecutionId = embedded.TaskExecutionId,
-                        DispatchId = embedded.DispatchId, AttemptNumber = embedded.AttemptNumber,
-                        Status = embedded.Status, StartedOnUtc = embedded.StartedOnUtc,
-                        WaitingSinceUtc = embedded.WaitingSinceUtc, CompletedOnUtc = embedded.CompletedOnUtc,
-                        FailedOnUtc = embedded.FailedOnUtc, TimedOutOnUtc = embedded.TimedOutOnUtc,
-                        ErrorCode = embedded.ErrorCode, ErrorMessage = embedded.ErrorMessage
-                    });
+            var summaries = DbContext.TaskExecutionAttempts.AsNoTracking().Where(x => batch.Contains(x.TaskExecutionId));
+            results.AddRange(await ReadAttemptBatch(summaries, batch, summariesOnly: true, cancellationToken));
         }
-        return results.Concat((await ReadHot(taskExecutionIds, cancellationToken)).Select(attempt => new TaskExecutionAttempt
-        {
-            Id = attempt.Id, TaskExecutionId = attempt.TaskExecutionId, DispatchId = attempt.DispatchId,
-            AttemptNumber = attempt.AttemptNumber, Status = attempt.Status, StartedOnUtc = attempt.StartedOnUtc,
-            WaitingSinceUtc = attempt.WaitingSinceUtc, CompletedOnUtc = attempt.CompletedOnUtc,
-            FailedOnUtc = attempt.FailedOnUtc, TimedOutOnUtc = attempt.TimedOutOnUtc,
-            ErrorCode = attempt.ErrorCode, ErrorMessage = attempt.ErrorMessage
-        })).GroupBy(attempt => attempt.Id).Select(group => group.Last()).ToArray();
+        return results.Concat((await ReadHot(taskExecutionIds, cancellationToken)).Select(ToSummary))
+            .GroupBy(attempt => attempt.Id).Select(group => group.Last()).ToArray();
     }
+
+    private async Task<IReadOnlyCollection<TaskExecutionAttempt>> ReadAttemptBatch(
+        IQueryable<TaskExecutionAttempt> query, Id[] taskIds, bool summariesOnly, CancellationToken cancellationToken)
+    {
+        var attempts = new List<TaskExecutionAttempt>();
+        var legacyTasks = new List<TaskExecution>();
+        if (DbContext.Database.IsRelational())
+        {
+            if (summariesOnly)
+                query = query.Select(attempt => new TaskExecutionAttempt
+                {
+                    Id = attempt.Id, TaskExecutionId = attempt.TaskExecutionId, DispatchId = attempt.DispatchId,
+                    AttemptNumber = attempt.AttemptNumber, Status = attempt.Status, StartedOnUtc = attempt.StartedOnUtc,
+                    WaitingSinceUtc = attempt.WaitingSinceUtc, CompletedOnUtc = attempt.CompletedOnUtc,
+                    FailedOnUtc = attempt.FailedOnUtc, TimedOutOnUtc = attempt.TimedOutOnUtc,
+                    ErrorCode = attempt.ErrorCode, ErrorMessage = attempt.ErrorMessage
+                });
+
+            // An independent retry can coexist with its embedded historical attempt.
+            // Fetch the owning task's projection alongside canonical rows in the same query.
+            var rows = await (from attempt in query
+                              join task in DbContext.TaskExecutions.AsNoTracking()
+                                  .Where(task => !DbContext.TaskExecutionAttempts.Any(canonical => canonical.Id == task.Id))
+                                  on attempt.TaskExecutionId equals task.Id into matchingTasks
+                              from task in matchingTasks.DefaultIfEmpty()
+                              select new
+                              {
+                                  Attempt = attempt,
+                                  LegacyTask = task == null ? null : new TaskExecution
+                                  {
+                                      Id = task.Id, TaskKey = task.TaskKey, LastAttemptNumber = task.LastAttemptNumber,
+                                      Status = task.Status, Metadata = task.Metadata
+                                  }
+                              }).ToArrayAsync(cancellationToken);
+            attempts.AddRange(rows.Select(row => row.Attempt));
+            legacyTasks.AddRange(rows.Select(row => row.LegacyTask).Where(task => task is not null));
+            taskIds = taskIds.Except(attempts.Select(attempt => attempt.TaskExecutionId)).ToArray();
+        }
+        else
+        {
+            attempts.AddRange(summariesOnly
+                ? await ReadDocumentSummaries(query, cancellationToken)
+                : await query.ToArrayAsync(cancellationToken));
+        }
+
+        if (taskIds.Length > 0)
+            legacyTasks.AddRange(await DbContext.TaskExecutions.AsNoTracking()
+                .Where(task => taskIds.Contains(task.Id)).ToArrayAsync(cancellationToken));
+
+        var canonicalIds = attempts.Select(attempt => attempt.Id).ToHashSet();
+        foreach (var task in legacyTasks.DistinctBy(task => task.Id))
+            if (!canonicalIds.Contains(task.Id) && EmbeddedTaskTransportState.TryReadAttempt(task, out var attempt))
+                attempts.Add(summariesOnly ? ToSummary(attempt) : attempt);
+        return attempts;
+    }
+
+    private static async Task<TaskExecutionAttempt[]> ReadDocumentSummaries(
+        IQueryable<TaskExecutionAttempt> query, CancellationToken cancellationToken)
+    {
+        // Mongo's projection serializer exposes the converted field as Id. Keep
+        // the projected member's type aligned and carry nullability separately.
+        var rows = await query.Select(attempt => new
+        {
+            attempt.Id, attempt.TaskExecutionId, DispatchId = attempt.DispatchId ?? default(Id),
+            HasDispatchId = attempt.DispatchId != null, attempt.AttemptNumber, attempt.Status,
+            attempt.StartedOnUtc, attempt.WaitingSinceUtc, attempt.CompletedOnUtc, attempt.FailedOnUtc,
+            attempt.TimedOutOnUtc, attempt.ErrorCode, attempt.ErrorMessage
+        }).ToArrayAsync(cancellationToken);
+        return rows.Select(row => new TaskExecutionAttempt
+        {
+            Id = row.Id, TaskExecutionId = row.TaskExecutionId,
+            DispatchId = row.HasDispatchId ? row.DispatchId : null, AttemptNumber = row.AttemptNumber,
+            Status = row.Status, StartedOnUtc = row.StartedOnUtc, WaitingSinceUtc = row.WaitingSinceUtc,
+            CompletedOnUtc = row.CompletedOnUtc, FailedOnUtc = row.FailedOnUtc, TimedOutOnUtc = row.TimedOutOnUtc,
+            ErrorCode = row.ErrorCode, ErrorMessage = row.ErrorMessage
+        }).ToArray();
+    }
+
+    private static TaskExecutionAttempt ToSummary(TaskExecutionAttempt attempt) => new()
+    {
+        Id = attempt.Id, TaskExecutionId = attempt.TaskExecutionId, DispatchId = attempt.DispatchId,
+        AttemptNumber = attempt.AttemptNumber, Status = attempt.Status, StartedOnUtc = attempt.StartedOnUtc,
+        WaitingSinceUtc = attempt.WaitingSinceUtc, CompletedOnUtc = attempt.CompletedOnUtc,
+        FailedOnUtc = attempt.FailedOnUtc, TimedOutOnUtc = attempt.TimedOutOnUtc,
+        ErrorCode = attempt.ErrorCode, ErrorMessage = attempt.ErrorMessage
+    };
 
     private async Task<IReadOnlyCollection<TaskExecutionAttempt>> ReadHot(IReadOnlyCollection<Id> taskIds, CancellationToken cancellationToken)
     {

@@ -114,6 +114,65 @@ public sealed partial class RuntimeEntityFrameworkRepositoryTests
         Assert.Equal(task.Id, Assert.Single(summaries).DispatchId);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SqliteAttemptBatchesPreserveEmbeddedHistoryAlongsideCanonicalRetry(bool compressed)
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        await using var provider = CreateProvider(configureDbContext: options => options.UseSqlite(connection));
+        var task = new TaskExecution { Id = Id.New(), TaskKey = "legacy.task", LastAttemptNumber = 2 };
+        var retry = new TaskExecutionAttempt
+        {
+            Id = Id.New(), TaskExecutionId = task.Id, DispatchId = Id.New(), AttemptNumber = 2
+        };
+        var canonicalDispatch = new TaskDispatch
+        {
+            Id = Id.New(), TaskExecutionAttemptId = task.Id, DispatchType = "Messaging",
+            Destination = "canonical.route", DispatchStatus = "Acknowledged"
+        };
+        StoreLegacyTransport(task,
+            new TaskExecutionAttempt
+            {
+                Id = task.Id, TaskExecutionId = task.Id, DispatchId = task.Id, AttemptNumber = 1,
+                ResponsePayload = JsonNode.Parse("""{"legacy":true}""")
+            },
+            new TaskDispatch
+            {
+                Id = task.Id, TaskExecutionAttemptId = task.Id, DispatchType = "Messaging",
+                Destination = "legacy.route", DispatchStatus = "Acknowledged"
+            },
+            compressed);
+
+        using (var scope = provider.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<RuntimeDbContext>();
+            await db.Database.EnsureCreatedAsync();
+            db.AddRange(task, retry, canonicalDispatch);
+            await db.SaveChangesAsync();
+        }
+
+        using var readScope = provider.CreateScope();
+        var repository = readScope.ServiceProvider.GetRequiredService<ITaskExecutionAttemptRepository>();
+        var attempts = await ((ITaskExecutionAttemptBatchReader)repository).GetByTaskExecutionIds([task.Id]);
+        var legacy = Assert.Single(attempts, attempt => attempt.Id == task.Id);
+        Assert.True(legacy.ResponsePayload!["legacy"]!.GetValue<bool>());
+        Assert.Equal(retry.DispatchId, Assert.Single(attempts, attempt => attempt.Id == retry.Id).DispatchId);
+
+        var summaries = await ((ITaskExecutionAttemptSummaryBatchReader)repository).GetSummariesByTaskExecutionIds([task.Id]);
+        Assert.Equal(2, summaries.Count);
+        Assert.Equal(task.Id, Assert.Single(summaries, attempt => attempt.Id == task.Id).DispatchId);
+        Assert.Equal(retry.DispatchId, Assert.Single(summaries, attempt => attempt.Id == retry.Id).DispatchId);
+        Assert.All(summaries, attempt => Assert.Null(attempt.ResponsePayload));
+
+        var dispatchReader = (ITaskDispatchBatchReader)readScope.ServiceProvider.GetRequiredService<ITaskDispatchRepository>();
+        var dispatches = await dispatchReader.GetByAttemptIds([task.Id]);
+        Assert.Equal(2, dispatches.Count);
+        Assert.Equal("legacy.route", Assert.Single(dispatches, dispatch => dispatch.Id == task.Id).Destination);
+        Assert.Equal("canonical.route", Assert.Single(dispatches, dispatch => dispatch.Id == canonicalDispatch.Id).Destination);
+    }
+
     /// <summary>Old dispatches are visible through both batch lookup contracts.</summary>
     [Fact]
     public async Task EmbeddedLegacyDispatchAppearsInBatchReads()
@@ -480,7 +539,7 @@ public sealed partial class RuntimeEntityFrameworkRepositoryTests
             .Returns(call => Task.FromResult<IReadOnlyCollection<RuntimeHotStateRecord>>(records.Values
                 .Where(record => record.EntityType == call.ArgAt<string>(0)).ToArray()));
         hot.TryReadByIndexAsync(typeof(TaskDispatch).FullName!, "attempt", attempt.Id.ToString(), Arg.Any<CancellationToken>())
-            .Returns(_ => Task.FromResult(records[(typeof(TaskDispatch).FullName!, dispatch.Id.ToString())]));
+            .Returns(_ => Task.FromResult<RuntimeHotStateRecord?>(records[(typeof(TaskDispatch).FullName!, dispatch.Id.ToString())]));
         long version = 1;
         var fences = (IRuntimeHotStateOptimisticGraphStore)hot;
         fences.ReadGraphFenceAsync(instance.Id, Arg.Any<CancellationToken>())

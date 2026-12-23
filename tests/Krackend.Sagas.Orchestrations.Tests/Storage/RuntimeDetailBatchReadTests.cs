@@ -80,6 +80,7 @@ public sealed class RuntimeDetailBatchReadTests
         var attempts = taskIds.Select(id => new TaskExecutionAttempt { Id = Id.New(), TaskExecutionId = id, AttemptNumber = 1, RequestPayload = JsonNode.Parse("""{"large":true}""") }).ToArray();
         var dispatches = attempts.Select(a => new TaskDispatch { Id = Id.New(), TaskExecutionAttemptId = a.Id,
             DispatchType = "Messaging", DispatchStatus = "Sent", CommandId = Guid.NewGuid().ToString() }).ToArray();
+        attempts[0].DispatchId = dispatches[0].Id;
         db.TaskExecutionAttempts.AddRange(attempts);
         db.TaskDispatches.AddRange(dispatches);
         await db.SaveChangesAsync();
@@ -91,6 +92,8 @@ public sealed class RuntimeDetailBatchReadTests
         var summaries = await summaryReader.GetSummariesByTaskExecutionIds(taskIds);
         Assert.Equal(3, summaries.Count);
         Assert.All(summaries, item => Assert.Null(item.RequestPayload));
+        Assert.Equal(dispatches[0].Id, Assert.Single(summaries, item => item.Id == attempts[0].Id).DispatchId);
+        Assert.All(summaries.Where(item => item.Id != attempts[0].Id), item => Assert.Null(item.DispatchId));
         Assert.Equal(3, (await dispatchReader.GetByIds(dispatches.Select(x => x.Id).ToArray())).Count);
         Assert.Equal(3, (await dispatchReader.GetByAttemptIds(attempts.Select(x => x.Id).ToArray())).Count);
     }

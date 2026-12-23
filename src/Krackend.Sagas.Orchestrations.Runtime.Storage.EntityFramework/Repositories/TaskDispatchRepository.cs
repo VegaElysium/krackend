@@ -920,15 +920,18 @@ internal sealed class TaskDispatchRepository : RuntimeRepositoryBase, ITaskDispa
         var results = new List<TaskDispatch>();
         foreach (var batch in dispatchIds.Distinct().Chunk(200))
         {
-            results.AddRange(await DbContext.TaskDispatches.AsNoTracking()
-                .Where(x => batch.Contains(x.Id)).ToArrayAsync(cancellationToken));
+            var canonical = await DbContext.TaskDispatches.AsNoTracking()
+                .Where(x => batch.Contains(x.Id)).ToArrayAsync(cancellationToken);
+            results.AddRange(canonical);
             if (_legacyEmbeddedCompatibility)
             {
+                var missing = batch.Except(canonical.Select(dispatch => dispatch.Id)).ToArray();
+                if (missing.Length == 0) continue;
                 var tasks = await DbContext.TaskExecutions.AsNoTracking()
-                    .Where(x => batch.Contains(x.Id)).ToArrayAsync(cancellationToken);
+                    .Where(x => missing.Contains(x.Id)).ToArrayAsync(cancellationToken);
                 foreach (var task in tasks)
-                    if (EmbeddedTaskTransportState.TryReadDispatch(task, out var dispatch)
-                        && results.All(existing => existing.Id != dispatch.Id)) results.Add(dispatch);
+                    if (EmbeddedTaskTransportState.TryReadDispatch(task, out var dispatch))
+                        results.Add(dispatch);
             }
         }
         if (_hotState?.IsEnabled == true)
@@ -951,13 +954,44 @@ internal sealed class TaskDispatchRepository : RuntimeRepositoryBase, ITaskDispa
         var results = new List<TaskDispatch>();
         foreach (var batch in attemptIds.Distinct().Chunk(200))
         {
-            results.AddRange(await DbContext.TaskDispatches.AsNoTracking()
-                .Where(x => batch.Contains(x.TaskExecutionAttemptId)).ToArrayAsync(cancellationToken));
-            var tasks = await DbContext.TaskExecutions.AsNoTracking()
-                .Where(x => batch.Contains(x.Id)).ToArrayAsync(cancellationToken);
-            foreach (var task in tasks)
-                if (EmbeddedTaskTransportState.TryReadDispatch(task, out var dispatch)
-                    && results.All(existing => existing.Id != dispatch.Id)) results.Add(dispatch);
+            var canonical = DbContext.TaskDispatches.AsNoTracking()
+                .Where(dispatch => batch.Contains(dispatch.TaskExecutionAttemptId));
+            var fallbackIds = batch;
+            if (DbContext.Database.IsRelational())
+            {
+                // A canonical dispatch can have a different id from the old dispatch for the same attempt.
+                var rows = await (from dispatch in canonical
+                                  join task in DbContext.TaskExecutions.AsNoTracking()
+                                      .Where(task => !canonical.Any(existing => existing.Id == task.Id))
+                                      on dispatch.TaskExecutionAttemptId equals task.Id into matchingTasks
+                                  from task in matchingTasks.DefaultIfEmpty()
+                                  select new
+                                  {
+                                      Dispatch = dispatch,
+                                      LegacyTask = task == null ? null : new TaskExecution
+                                      {
+                                          Id = task.Id, TaskKey = task.TaskKey, Metadata = task.Metadata
+                                      }
+                                  }).ToArrayAsync(cancellationToken);
+                results.AddRange(rows.Select(row => row.Dispatch));
+                foreach (var task in rows.Select(row => row.LegacyTask).Where(task => task is not null).DistinctBy(task => task.Id))
+                    if (EmbeddedTaskTransportState.TryReadDispatch(task, out var dispatch))
+                        results.Add(dispatch);
+                fallbackIds = batch.Except(rows.Select(row => row.Dispatch.TaskExecutionAttemptId)).ToArray();
+            }
+            else
+            {
+                results.AddRange(await canonical.ToArrayAsync(cancellationToken));
+            }
+
+            if (fallbackIds.Length > 0)
+            {
+                var tasks = await DbContext.TaskExecutions.AsNoTracking()
+                    .Where(task => fallbackIds.Contains(task.Id)).ToArrayAsync(cancellationToken);
+                foreach (var task in tasks)
+                    if (EmbeddedTaskTransportState.TryReadDispatch(task, out var dispatch)
+                        && results.All(existing => existing.Id != dispatch.Id)) results.Add(dispatch);
+            }
         }
         if (_hotState?.IsEnabled == true)
             foreach (var id in attemptIds.Distinct())
