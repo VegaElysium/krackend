@@ -11,8 +11,12 @@ using Krackend.Sagas.Orchestrations.ControlPlane.Design.Core.ValidationConfigura
 using Krackend.Sagas.Orchestrations.ControlPlane.WebUI.Design;
 using Krackend.Sagas.Orchestrations.ControlPlane.WebUI.Design.Areas.OrchestratorDesign.Pages.OrchestrationStages;
 using Krackend.Sagas.Orchestrations.SchemaRegistry;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using NSubstitute;
 using System.Reflection;
@@ -20,6 +24,41 @@ using System.Text.Json;
 
 public sealed class ControlPlaneStageDetailsPageModelTests
 {
+    /// <summary>Checks the read-only notice on the rendered stage details page.</summary>
+    [Theory]
+    [InlineData(OrchestrationVersionStatus.PendingDeployment, "Pending deployment review")]
+    [InlineData(OrchestrationVersionStatus.PendingDeprecation, "Pending deprecation review")]
+    [InlineData(OrchestrationVersionStatus.PendingArchive, "Pending archive review")]
+    [InlineData(OrchestrationVersionStatus.Deployed, "Deployed")]
+    public async Task StageDetailsRendersReadOnlyStatusLabel(OrchestrationVersionStatus status, string expectedLabel)
+    {
+        var fixture = new Fixture();
+        fixture.StageService.GetById(Arg.Any<GetStageDefinitionByIdQuery>(), Arg.Any<CancellationToken>())
+            .Returns(StageModel("stage-1", "inventory-reservation"));
+        fixture.VersionService.GetById(Arg.Any<GetOrchestrationVersionByIdQuery>(), Arg.Any<CancellationToken>())
+            .Returns(VersionModel("version-1", status));
+        fixture.TaskService.GetAll(Arg.Any<GetTaskDefinitionsQuery>(), Arg.Any<CancellationToken>()).Returns([]);
+        fixture.ParallelGroupService.GetAll(Arg.Any<GetParallelGroupDefinitionsQuery>(), Arg.Any<CancellationToken>()).Returns([]);
+
+        var builder = WebApplication.CreateBuilder();
+        builder.WebHost.UseTestServer();
+        builder.Services.AddOrchestratorDesignWebUI();
+        builder.Services.AddSingleton(fixture.StageService);
+        builder.Services.AddSingleton(fixture.TaskService);
+        builder.Services.AddSingleton(fixture.ParallelGroupService);
+        builder.Services.AddSingleton(fixture.VersionService);
+        builder.Services.AddSingleton(fixture.SchemaContextService);
+        builder.Services.AddSingleton(fixture.SchemaContractCatalog);
+        await using var app = builder.Build();
+        app.MapRazorPages();
+        await app.StartAsync();
+
+        using var client = app.GetTestClient();
+        var html = await client.GetStringAsync("/admin/design/orchestrations/orch-1/versions/version-1/stages/stage-1");
+
+        Assert.Contains($"This version is read-only because its status is {expectedLabel}.</div>", html, StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task OnGetLoadsStageDataAndOpensEditModalForDraftVersion()
     {

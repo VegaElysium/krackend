@@ -299,9 +299,9 @@ public sealed class ControlPlaneReleasesPageModelTests
 
     [Theory]
     [InlineData("orchestration-version.new", "New version")]
-    [InlineData("orchestration-version-snapshot", "New version")]
-    [InlineData("orchestration-version.deprecated", "Deprecate")]
-    [InlineData("orchestration-version.archived", "Archive")]
+    [InlineData("orchestration-version-snapshot", "Snapshot")]
+    [InlineData("orchestration-version.deprecated", "Deprecated")]
+    [InlineData("orchestration-version.archived", "Archived")]
     [InlineData("custom", "custom")]
     [InlineData("", "Artifact")]
     public async Task ReleaseListUsesReadableArtifactTypes(string type, string label)
