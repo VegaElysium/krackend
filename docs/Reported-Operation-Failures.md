@@ -83,3 +83,50 @@ No database migration or infrastructure change is required. Roll back the matche
 source/package cohort together. Preserve existing failed-entry evidence; changing
 or removing its reported-owner metadata changes retry ownership and requires an
 explicit operational decision rather than automatic cleanup.
+
+## Runtime delivery identity and complete source-cohort qualification
+
+The runtime Pigeon publisher now emits a stable `message-id` metadata value from
+the runtime-generated dispatch ID and attempt number. Providers that omit the
+physical broker ID from `ConsumeContext` can therefore use the standard
+SquirrelBox message-ID fallback without collapsing intentional attempts onto a
+payload hash. An existing explicit transport identity remains authoritative.
+Inbound `message-id` is transport state rather than business propagation: the
+runtime does not copy a trigger or previous delivery ID into a new command.
+The attempt component also distinguishes attempts when storage reuses a dispatch
+row. No library version, database schema or custom consumer key is changed.
+
+`RuntimeFailureDeliveryTests` adds the actual runtime to the matched cohort. Two
+separate service providers retain their production runtime/client interceptors
+and share only the pinned Pigeon in-memory broker. The test starts a runtime
+orchestration, executes real Spider/SquirrelBox business consumers, and processes
+the failed callback through the real runtime Pigeon ingress, Mule intake and saga
+engine. A configured `BusinessFailed` error mapping and one-retry policy cause the
+runtime itself to allocate the next attempt. The test never supplies a business
+idempotency key or substitutes a recording producer/callback consumer.
+
+The acknowledgement-loss case throws only after the original failed inbox and
+callback have been persisted/reported. The broker redelivers that same message;
+the saved failed result is replayed without a third business execution. Both
+runtime attempts remain Failed with the reported error code. The retained
+callback error and completion time survive replay. An unrelated upstream trigger
+delivery ID is supplied as a negative control and must not become either task's
+key. The source-cohort project also runs the existing Pigeon metadata regression
+file against the selected source assemblies.
+
+Nova qualification on Krackend's continuation of
+`10e5752cf89bb500e89897d187dcba6be19e98e2`, with unchanged SquirrelBox
+`2229e08f8ef940071717261d06da18b95381b04b`: 41 tests passed, zero failed/skipped
+(two runtime delivery cases, six original failure-cohort cases and 33 existing
+metadata regressions). Pigeon4.2.0, Mule2.4.0 and the original EC108/109 source
+cohort remain pinned. Initial compiler/setup, single-container metadata collision
+and unmapped-error fixture logs were retained; these are not passing results or
+additional product defects. The separate-host missing-ID failure was reproduced
+before the publisher correction.
+
+These results qualify this in-process source/provider graph and its explicit
+consumer policy. They do not establish external broker/SQL crash recovery, a
+published package cohort, installed Hydra behavior, QA/UAT or human acceptance.
+An explicit custom idempotency policy must still preserve the same attempt and
+redelivery ownership contract. Do not integrate or publish without the applicable
+independent review and exact-head CI gates.

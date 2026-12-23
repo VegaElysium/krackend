@@ -7,6 +7,11 @@
     <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="10.0.10" />
     <PackageReference Include="Microsoft.Extensions.Logging" Version="10.0.0" />
     <PackageReference Include="TurtlePath.Spider" Version="1.6.3" />
+    <PackageReference Include="Microsoft.Extensions.Configuration" Version="10.0.0" />
+    <PackageReference Include="Pigeon.Messaging.InMemory" Version="4.2.0" />
+    <PackageReference Include="Mule.DurableActions.InMemory" Version="2.4.0" />
+    <ProjectReference Include="..\..\src\Krackend.Sagas.Orchestrations.Runtime.Messaging.Pigeon\Krackend.Sagas.Orchestrations.Runtime.Messaging.Pigeon.csproj" />
+    <ProjectReference Include="..\..\src\Krackend.Sagas.Orchestrations.Runtime.Buffering.Mule\Krackend.Sagas.Orchestrations.Runtime.Buffering.Mule.csproj" />
     <ProjectReference Include="..\..\src\Krackend.Sagas.Orchestrations.Client.Spider\Krackend.Sagas.Orchestrations.Client.Spider.csproj" />
     <ProjectReference Include="..\..\src\Krackend.Sagas.Orchestrations.Client.Messaging.Pigeon\Krackend.Sagas.Orchestrations.Client.Messaging.Pigeon.csproj" />
     <ProjectReference Include="$(SquirrelBoxSourceRoot)\src\SquirrelBox.Messaging.Pigeon\SquirrelBox.Messaging.Pigeon.csproj" />
@@ -14,6 +19,9 @@
     <ProjectReference Include="$(SquirrelBoxSourceRoot)\src\SquirrelBox\SquirrelBox.csproj" />
     <ProjectReference Include="$(SquirrelBoxSourceRoot)\src\SquirrelBox.Mule\SquirrelBox.Mule.csproj" />
     <Using Include="Xunit" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="..\Krackend.Sagas.Orchestrations.Tests\Messaging\PigeonOrchestrationMetadataInterceptorTests.cs" Link="Regression\PigeonOrchestrationMetadataInterceptorTests.cs" />
   </ItemGroup>
   <Target Name="ValidateSourceCohortRoot">
     <Error Condition="'$(SquirrelBoxSourceRoot)' == ''" Text="Pass -p:SquirrelBoxSourceRoot=&lt;paired SquirrelBox checkout&gt; as a global property to test the source cohort." />

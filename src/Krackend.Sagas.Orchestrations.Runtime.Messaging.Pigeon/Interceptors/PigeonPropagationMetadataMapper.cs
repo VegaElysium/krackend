@@ -176,7 +176,8 @@ namespace Krackend.Sagas.Orchestrations.Runtime.Messaging.Pigeon.Interceptors
         }
 
         private static bool IsReserved(string key)
-            => !IsAllowedKrackendPropagationKey(key) &&
+            => string.Equals(key, "message-id", StringComparison.OrdinalIgnoreCase) ||
+                !IsAllowedKrackendPropagationKey(key) &&
                 key.StartsWith("Krackend.Sagas.Orchestrations.", StringComparison.Ordinal);
 
         private static bool IsAllowedKrackendPropagationKey(string key)

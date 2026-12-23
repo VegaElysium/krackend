@@ -1,4 +1,5 @@
 using Krackend.Sagas.Orchestrations.Abstractions.Runtime.Metadata;
+using System.Globalization;
 using global::Pigeon.Messaging.Producing;
 
 namespace Krackend.Sagas.Orchestrations.Runtime.Messaging.Pigeon.Interceptors
@@ -43,6 +44,16 @@ namespace Krackend.Sagas.Orchestrations.Runtime.Messaging.Pigeon.Interceptors
 
             var propagationMetadata = _propagationMetadataAccessor?.Get();
             _propagationMetadataMapper.Attach(publishContext, propagationMetadata);
+
+            // A logical runtime delivery must remain identifiable when a provider
+            // omits its physical broker ID from ConsumeContext. Attempts distinguish
+            // intentional retries even when storage reuses the dispatch row.
+            if (!string.IsNullOrWhiteSpace(messageMetadata?.DispatchId) && messageMetadata.Attempt > 0 &&
+                !publishContext.Metadata.ContainsKey("message-id"))
+            {
+                publishContext.AddMetadata("message-id", "krackend:dispatch:" + messageMetadata.DispatchId +
+                    ":attempt:" + messageMetadata.Attempt.ToString(CultureInfo.InvariantCulture));
+            }
 
             return ValueTask.CompletedTask;
         }
