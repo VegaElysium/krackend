@@ -34,14 +34,15 @@ public sealed class ControlPlaneOperationAuditWriter
     /// <summary>Records an operation when a real actor and audit store are available.</summary>
     public async Task RecordAsync(string submittedActor, string action, string resourceType, string resourceId,
         string versionId, string artifactId, string result, CancellationToken cancellationToken = default,
-        Guid? correlationId = null)
+        Guid? correlationId = null, string beforeReference = null, string afterReference = null)
     {
         var actor = ResolveActor(submittedActor);
         if (actor is null)
             return;
 
         await _store.AppendAsync(new OperationAuditEvent(actor, action, resourceType, resourceId,
-            action == "release" ? null : resourceId, result == "succeeded" ? resourceId : null,
+            beforeReference ?? (action == "release" ? null : resourceId),
+            afterReference ?? (result == "succeeded" ? resourceId : null),
             versionId, artifactId, result, correlationId ?? Guid.NewGuid(), DateTime.UtcNow), cancellationToken);
     }
 

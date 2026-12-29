@@ -76,6 +76,28 @@ public sealed class ControlPlanePageAuditFilter : IAsyncPageFilter
         var correlationId = Guid.NewGuid();
         context.HttpContext.Response.Headers["X-Correlation-Id"] = correlationId.ToString("D");
         var resourceType = area + page;
+        var promotionPage = area == "OrchestratorDistribution" &&
+            page.Contains("/Promotions/", StringComparison.OrdinalIgnoreCase);
+        if (promotionPage && action == "create")
+        {
+            action = "release";
+            resourceType = "Release";
+            resourceId = "unknown";
+        }
+        else if (promotionPage && action == "saveallowednodes")
+        {
+            action = "ownership";
+            resourceType = "OrchestrationNodePolicy";
+            resourceId = context.HttpContext.Request.HasFormContentType
+                ? (await context.HttpContext.Request.ReadFormAsync())["AllowedNodes.OrchestrationDefinitionId"].ToString()
+                : "unknown";
+            if (string.IsNullOrWhiteSpace(resourceId)) resourceId = "unknown";
+        }
+        else if (promotionPage && action == "push")
+            resourceType = "ReleaseTarget";
+        var transactional = area != "OrchestratorDistribution" ||
+            (promotionPage &&
+             !action.Contains("push", StringComparison.OrdinalIgnoreCase));
         OperationAuditResourceReference before = null;
         OperationAuditResourceReference after = null;
         if (area == "OrchestratorDistribution" && action.Contains("push", StringComparison.OrdinalIgnoreCase))
@@ -83,7 +105,7 @@ public sealed class ControlPlanePageAuditFilter : IAsyncPageFilter
         var nextReturned = false;
         try
         {
-            if (unitOfWork is null || area == "OrchestratorDistribution")
+            if (unitOfWork is null || !transactional)
                 await ExecuteAndAudit(context.HttpContext.RequestAborted);
             else
                 await unitOfWork.ExecuteInTransactionAsync(ExecuteAndAudit, context.HttpContext.RequestAborted);
@@ -96,10 +118,12 @@ public sealed class ControlPlanePageAuditFilter : IAsyncPageFilter
 
         async Task ExecuteAndAudit(CancellationToken cancellationToken)
         {
-            if (action != "create" && references is not null && resourceId != "unknown")
+            if (action is not ("create" or "release") && references is not null && resourceId != "unknown")
                 before = await references.ReadAsync(resourceType, resourceId, cancellationToken);
             var executed = await next();
             nextReturned = true;
+            if (context.HttpContext.Items.TryGetValue("Krackend.ControlPlane.OperationAuditResourceId", out var producedId))
+                resourceId = producedId?.ToString() ?? resourceId;
             if (resourceId == "unknown" && executed.Result is RedirectToPageResult redirect)
                 resourceId = redirect.RouteValues?.FirstOrDefault(item => item.Key.EndsWith("Id", StringComparison.OrdinalIgnoreCase))
                     .Value?.ToString() ?? resourceId;
@@ -115,7 +139,8 @@ public sealed class ControlPlanePageAuditFilter : IAsyncPageFilter
         }
 
         Task Append(string result, CancellationToken cancellationToken = default) => store.AppendAsync(new OperationAuditEvent(
-            actor, action, resourceType, resourceId, before?.Fingerprint ?? (resourceId == "unknown" ? null : resourceId),
+            actor, action, resourceType, resourceId,
+            before?.Fingerprint ?? ((action is "create" or "release" or "submit") || resourceId == "unknown" ? null : resourceId),
             result == "attempted" ? null : after?.Fingerprint ?? (result == "succeeded" ? resourceId : null),
             versionId ?? after?.VersionId ?? before?.VersionId, after?.ArtifactId ?? before?.ArtifactId, result,
             correlationId, DateTime.UtcNow), cancellationToken);

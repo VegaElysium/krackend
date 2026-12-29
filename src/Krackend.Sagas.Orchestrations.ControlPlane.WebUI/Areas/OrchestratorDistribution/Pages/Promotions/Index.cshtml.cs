@@ -212,7 +212,8 @@ public sealed class IndexModel : PageModel
 
         try
         {
-            await _promotionService.Create(new CreateReleaseInput(Input.ArtifactId, User.GetOrchestratorActor(), strategy, ids, Input.Notes), cancellationToken);
+            var releaseId = await _promotionService.Create(new CreateReleaseInput(Input.ArtifactId, User.GetOrchestratorActor(), strategy, ids, Input.Notes), cancellationToken);
+            HttpContext.Items["Krackend.ControlPlane.OperationAuditResourceId"] = releaseId;
         }
         catch (InvalidOperationException ex)
         {

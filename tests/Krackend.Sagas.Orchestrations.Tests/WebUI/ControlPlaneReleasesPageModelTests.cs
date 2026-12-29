@@ -105,6 +105,8 @@ public sealed class ControlPlaneReleasesPageModelTests
     public async Task ReleaseCreationIgnoresSubmittedActorAndUsesTheSignedInUser()
     {
         var fixture = new Fixture();
+        fixture.ReleaseService.Create(Arg.Any<CreateReleaseInput>(), Arg.Any<CancellationToken>())
+            .Returns("release-17");
         var page = fixture.CreatePage();
         page.HttpContext.User = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, "hydra-admin")], "host"));
         page.Input = new ReleasesIndexModel.ReleaseInput
@@ -116,6 +118,7 @@ public sealed class ControlPlaneReleasesPageModelTests
         Assert.IsType<RedirectToPageResult>(await page.OnPostCreateAsync());
 
         await fixture.ReleaseService.Received(1).Create(Arg.Is<CreateReleaseInput>(x => x.RequestedBy == "hydra-admin"), Arg.Any<CancellationToken>());
+        Assert.Equal("release-17", page.HttpContext.Items["Krackend.ControlPlane.OperationAuditResourceId"]);
     }
 
     [Fact]

@@ -2,6 +2,8 @@ namespace Krackend.Sagas.Orchestrations.Tests.Distribution;
 
 using Krackend.Sagas.Orchestrations.Abstractions.Primitives;
 using Krackend.Sagas.Orchestrations.ControlPlane.Application.Distribution;
+using Krackend.Sagas.Orchestrations.ControlPlane.Application.Auditing;
+using Krackend.Sagas.Orchestrations.ControlPlane.Auditing;
 using Krackend.Sagas.Orchestrations.ControlPlane.Design.Core;
 using Krackend.Sagas.Orchestrations.ControlPlane.Design.Storage;
 using Krackend.Sagas.Orchestrations.ControlPlane.Distribution.Core;
@@ -115,6 +117,48 @@ public sealed class OrchestrationNodePolicyApplicationServiceTests
             Assert.True(node.CreatedAtUtc <= DateTime.UtcNow);
         });
         Assert.Equal([firstNodeId, secondNodeId], captured.Select(node => node.RuntimeNodeId).ToArray());
+    }
+
+    [Fact]
+    public async Task DirectPolicyReplacementRecordsItsBeforeAndAfterReferences()
+    {
+        var repository = Substitute.For<IOrchestrationNodePolicyRepository>();
+        var orchestrationRepository = Substitute.For<IOrchestrationDefinitionRepository>();
+        var store = Substitute.For<IOperationAuditStore>();
+        var references = Substitute.For<IOperationAuditResourceReferenceProvider>();
+        var id = Id.New();
+        orchestrationRepository.GetById(id, Arg.Any<CancellationToken>())
+            .Returns(Definition(id, "sales.sale.created", "Sale Created", true));
+        references.ReadAsync("OrchestrationNodePolicy", id.ToString(), Arg.Any<CancellationToken>())
+            .Returns(new OperationAuditResourceReference("sha256:before", null, null),
+                new OperationAuditResourceReference("sha256:after", null, null));
+        var service = new OrchestrationNodePolicyApplicationService(repository, orchestrationRepository,
+            new ControlPlaneOperationAuditWriter(store), references);
+
+        await service.Replace(new ReplaceOrchestrationNodePolicyInput(id.ToString(), [Id.New().ToString()], "operator-42"));
+
+        var call = Assert.Single(store.ReceivedCalls());
+        var auditEvent = Assert.IsType<OperationAuditEvent>(call.GetArguments()[0]);
+        Assert.Equal("operator-42", auditEvent.Actor);
+        Assert.Equal("ownership", auditEvent.Action);
+        Assert.Equal("sha256:before", auditEvent.BeforeReference);
+        Assert.Equal("sha256:after", auditEvent.AfterReference);
+    }
+
+    [Fact]
+    public async Task DirectPolicyReplacementRejectsPlaceholderBeforeWriting()
+    {
+        var repository = Substitute.For<IOrchestrationNodePolicyRepository>();
+        var orchestrationRepository = Substitute.For<IOrchestrationDefinitionRepository>();
+        var store = Substitute.For<IOperationAuditStore>();
+        var service = new OrchestrationNodePolicyApplicationService(repository, orchestrationRepository,
+            new ControlPlaneOperationAuditWriter(store));
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => service.Replace(
+            new ReplaceOrchestrationNodePolicyInput(Id.New().ToString(), [], "web-ui")));
+
+        await repository.DidNotReceiveWithAnyArgs().Replace(default!, default!, default);
+        Assert.Empty(store.ReceivedCalls());
     }
 
     [Fact]

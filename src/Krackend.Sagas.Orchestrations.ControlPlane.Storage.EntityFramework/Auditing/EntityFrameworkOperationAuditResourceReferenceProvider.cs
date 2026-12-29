@@ -26,6 +26,15 @@ public sealed class EntityFrameworkOperationAuditResourceReferenceProvider : IOp
         CancellationToken cancellationToken = default)
     {
         var type = resourceType.ToLowerInvariant();
+        if (type.Contains("orchestrationnodepolicy"))
+        {
+            var nodes = await _db.OrchestrationAllowedRuntimeNodes.AsNoTracking()
+                .Where(row => row.OrchestrationDefinitionId == resourceId)
+                .Select(row => row.RuntimeNodeId).ToArrayAsync(cancellationToken);
+            var canonical = JsonSerializer.Serialize(nodes.Select(node => node.ToString())
+                .OrderBy(node => node, StringComparer.Ordinal));
+            return new OperationAuditResourceReference(Fingerprint(canonical), null, null);
+        }
         object entity;
         if (type.Contains("member") && resourceId.Contains('/'))
         {
@@ -61,8 +70,7 @@ public sealed class EntityFrameworkOperationAuditResourceReferenceProvider : IOp
             .OrderBy(property => property.Name, StringComparer.Ordinal)
             .ToDictionary(property => property.Name,
                 property => Format(property.PropertyInfo!.GetValue(entity)), StringComparer.Ordinal);
-        var fingerprint = "sha256:" + Convert.ToHexString(SHA256.HashData(
-            Encoding.UTF8.GetBytes(JsonSerializer.Serialize(properties))));
+        var fingerprint = Fingerprint(JsonSerializer.Serialize(properties));
         var versionId = entity switch
         {
             OrchestrationVersionEntity version => version.Id.ToString(),
@@ -83,6 +91,9 @@ public sealed class EntityFrameworkOperationAuditResourceReferenceProvider : IOp
     private Task<TEntity> FindAsync<TEntity>(Id id, CancellationToken cancellationToken) where TEntity : class
         => _db.Set<TEntity>().AsNoTracking().SingleOrDefaultAsync(
             entity => EF.Property<Id>(entity, "Id") == id, cancellationToken);
+
+    private static string Fingerprint(string canonical)
+        => "sha256:" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(canonical)));
 
     private static bool IsAuditable(string name)
         => !name.Contains("Password", StringComparison.OrdinalIgnoreCase) &&

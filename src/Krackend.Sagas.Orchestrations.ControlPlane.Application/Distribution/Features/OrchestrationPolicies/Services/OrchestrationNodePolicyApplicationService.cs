@@ -2,6 +2,8 @@ using Krackend.Sagas.Orchestrations.Abstractions.Primitives;
 using Krackend.Sagas.Orchestrations.ControlPlane.Design.Storage;
 using Krackend.Sagas.Orchestrations.ControlPlane.Distribution.Core;
 using Krackend.Sagas.Orchestrations.ControlPlane.Distribution.Storage;
+using Krackend.Sagas.Orchestrations.ControlPlane.Application.Auditing;
+using Krackend.Sagas.Orchestrations.ControlPlane.Auditing;
 
 namespace Krackend.Sagas.Orchestrations.ControlPlane.Application.Distribution;
 
@@ -9,13 +11,19 @@ public sealed class OrchestrationNodePolicyApplicationService : IOrchestrationNo
 {
     private readonly IOrchestrationNodePolicyRepository _repository;
     private readonly IOrchestrationDefinitionRepository _orchestrationRepository;
+    private readonly ControlPlaneOperationAuditWriter _auditWriter;
+    private readonly IOperationAuditResourceReferenceProvider _references;
 
     public OrchestrationNodePolicyApplicationService(
         IOrchestrationNodePolicyRepository repository,
-        IOrchestrationDefinitionRepository orchestrationRepository)
+        IOrchestrationDefinitionRepository orchestrationRepository,
+        ControlPlaneOperationAuditWriter auditWriter = null,
+        IOperationAuditResourceReferenceProvider references = null)
     {
         _repository = repository;
         _orchestrationRepository = orchestrationRepository;
+        _auditWriter = auditWriter;
+        _references = references;
     }
 
     public async Task<IReadOnlyCollection<OrchestrationPolicyDefinitionModel>> GetOrchestrations(CancellationToken cancellationToken = default)
@@ -68,6 +76,41 @@ public sealed class OrchestrationNodePolicyApplicationService : IOrchestrationNo
     }
 
     public async Task Replace(ReplaceOrchestrationNodePolicyInput input, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(input);
+        _auditWriter?.EnsureActor(input.UpdatedBy);
+        var replaced = false;
+        try
+        {
+            if (_auditWriter is null)
+                await ReplaceAndAudit(cancellationToken);
+            else
+                await _auditWriter.ExecuteInTransactionAsync(ReplaceAndAudit, cancellationToken);
+        }
+        catch when (!replaced)
+        {
+            if (_auditWriter is not null)
+                await _auditWriter.RecordAsync(input.UpdatedBy, "ownership", "OrchestrationNodePolicy",
+                    input.OrchestrationDefinitionId ?? "unknown", null, null, "failed", CancellationToken.None);
+            throw;
+        }
+
+        async Task ReplaceAndAudit(CancellationToken token)
+        {
+            var before = _references is null ? null : await _references.ReadAsync(
+                "OrchestrationNodePolicy", input.OrchestrationDefinitionId, token);
+            await ReplaceCore(input, token);
+            replaced = true;
+            var after = _references is null ? null : await _references.ReadAsync(
+                "OrchestrationNodePolicy", input.OrchestrationDefinitionId, token);
+            if (_auditWriter is not null)
+                await _auditWriter.RecordAsync(input.UpdatedBy, "ownership", "OrchestrationNodePolicy",
+                    input.OrchestrationDefinitionId, null, null, "succeeded", token,
+                    beforeReference: before?.Fingerprint, afterReference: after?.Fingerprint);
+        }
+    }
+
+    private async Task ReplaceCore(ReplaceOrchestrationNodePolicyInput input, CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(input.OrchestrationDefinitionId))
         {
