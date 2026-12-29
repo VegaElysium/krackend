@@ -5,6 +5,7 @@ using System.Text.Json;
 using CPDesign = Krackend.Sagas.Orchestrations.ControlPlane.Application.Design;
 using CPSecurity = Krackend.Sagas.Orchestrations.ControlPlane.Application.Security;
 using Krackend.Sagas.Orchestrations.ControlPlane.WebUI;
+using Krackend.Sagas.Orchestrations.ControlPlane.Auditing;
 using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Builder;
@@ -21,6 +22,23 @@ namespace Krackend.Sagas.Orchestrations.Tests.WebUI;
 /// <summary>Exercises status audit identity and visible projections through compiled Razor and HTTP.</summary>
 public sealed class ControlPlaneStatusHttpTests
 {
+    [Fact]
+    public async Task AuthenticatedStatusPostWritesAnOperationEvent()
+    {
+        var store = Substitute.For<IOperationAuditStore>();
+        await using var host = await BuildHost("deactivate", auditStore: store);
+
+        using var response = await Post(host.App, "deactivate", "mixed");
+
+        Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
+        var call = Assert.Single(store.ReceivedCalls().Where(x => x.GetMethodInfo().Name == nameof(IOperationAuditStore.AppendAsync)));
+        var auditEvent = Assert.IsType<OperationAuditEvent>(call.GetArguments()[0]);
+        Assert.Equal("trusted-operator", auditEvent.Actor);
+        Assert.Equal("definition", auditEvent.ResourceId);
+        Assert.Equal("succeeded", auditEvent.Result);
+        Assert.NotEqual(Guid.Empty, auditEvent.CorrelationId);
+    }
+
     [Theory]
     [InlineData("team")]
     [InlineData("activate")]
@@ -117,7 +135,7 @@ public sealed class ControlPlaneStatusHttpTests
         Assert.Equal(recorded ? "2026-12-22 11:00:00Z" : "Not recorded", item.GetProperty("statusChangedOnUtc").GetString());
     }
 
-    private static async Task<Host> BuildHost(string operation, bool unsupported = false, bool recorded = true)
+    private static async Task<Host> BuildHost(string operation, bool unsupported = false, bool recorded = true, IOperationAuditStore auditStore = null)
     {
         var builder = WebApplication.CreateBuilder();
         builder.Logging.ClearProviders();
@@ -125,6 +143,7 @@ public sealed class ControlPlaneStatusHttpTests
         builder.Services.AddAuthentication("test").AddScheme<AuthenticationSchemeOptions, IdentityHandler>("test", _ => { });
         builder.Services.AddAuthorization(options => options.AddPolicy("writers", policy => policy.RequireAuthenticatedUser().RequireRole("Writer")));
         builder.Services.AddOrchestratorControlPlaneWebUI();
+        if (auditStore is not null) builder.Services.AddSingleton(auditStore);
         builder.Services.Configure<RazorPagesOptions>(options =>
         {
             options.Conventions.AddAreaPageRoute("OrchestratorSecurity", "/Teams/Index", "test/teams");

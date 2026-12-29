@@ -1,4 +1,6 @@
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.AspNetCore.Mvc;
+using Krackend.Sagas.Orchestrations.ControlPlane.WebUI.Auditing;
 using Krackend.Sagas.Orchestrations.ControlPlane.Application;
 using Krackend.Sagas.Orchestrations.ControlPlane.Storage.EntityFramework;
 using Krackend.Sagas.Orchestrations.WebUI.Shell;
@@ -94,6 +96,8 @@ public static class ServiceCollectionExtensions
             ui.ConnectionManagementPolicy = options.ConnectionManagementPolicy;
         });
         SecurityWebUIServices.AddOrchestratorSecurityWebUI(services, ui => ui.RoutePrefix = NormalizePrefix(options.SecurityRoutePrefix, "admin/security"));
+        services.AddScoped<ControlPlanePageAuditFilter>();
+        services.Configure<MvcOptions>(mvc => mvc.Filters.AddService<ControlPlanePageAuditFilter>());
         return services;
     }
 
