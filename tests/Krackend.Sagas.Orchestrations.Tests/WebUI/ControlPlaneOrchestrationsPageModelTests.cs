@@ -150,6 +150,14 @@ public sealed class ControlPlaneOrchestrationsPageModelTests
                 Arg.Any<CancellationToken>())
             .Returns(true);
         var page = fixture.CreateIndexPage();
+        page.PageContext = new Microsoft.AspNetCore.Mvc.RazorPages.PageContext
+        {
+            HttpContext = new Microsoft.AspNetCore.Http.DefaultHttpContext
+            {
+                User = new System.Security.Claims.ClaimsPrincipal(new System.Security.Claims.ClaimsIdentity(
+                    [new System.Security.Claims.Claim("oid", "tester")], "test"))
+            }
+        };
         page.NewOrchestration = new OrchestrationsIndexPageModel.CreateOrchestrationInput
         {
             Key = " sales.sale.created ",
@@ -163,6 +171,8 @@ public sealed class ControlPlaneOrchestrationsPageModelTests
 
         var createResult = await page.OnPostUpsertAsync(CancellationToken.None);
 
+        page.HttpContext.User = new System.Security.Claims.ClaimsPrincipal(new System.Security.Claims.ClaimsIdentity(
+            [new System.Security.Claims.Claim("oid", "updater")], "test"));
         page.NewOrchestration.OrchestrationId = Id.New().ToString();
         page.NewOrchestration.UpdatedBy = " updater ";
         var updateResult = await page.OnPostUpsertAsync(CancellationToken.None);

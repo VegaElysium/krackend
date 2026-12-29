@@ -122,6 +122,9 @@ public sealed class ControlPlanePageAuditFilter : IAsyncPageFilter
                 before = await references.ReadAsync(resourceType, resourceId, cancellationToken);
             var executed = await next();
             nextReturned = true;
+            if (context.HttpContext.Items.TryGetValue("Krackend.ControlPlane.OperationAuditAction", out var producedAction) &&
+                producedAction is "create" or "edit")
+                action = (string)producedAction;
             if (context.HttpContext.Items.TryGetValue("Krackend.ControlPlane.OperationAuditResourceId", out var producedId))
                 resourceId = producedId?.ToString() ?? resourceId;
             if (resourceId == "unknown" && executed.Result is RedirectToPageResult redirect)

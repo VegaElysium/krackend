@@ -275,11 +275,17 @@ public sealed class ControlPlaneDbContext : DbContext
         builder.Property(x => x.Xml).IsRequired();
     }
 
-    private static void ConfigureOperationAudit(ModelBuilder modelBuilder)
+    private void ConfigureOperationAudit(ModelBuilder modelBuilder)
     {
         var events = modelBuilder.Entity<OperationAuditEntity>();
         events.ToTable("OperationAuditEvents", "Security");
-        events.HasKey(x => x.Sequence);
+        if (Database.ProviderName?.Contains("MongoDB", StringComparison.OrdinalIgnoreCase) == true)
+            events.HasKey(x => x.Id);
+        else
+        {
+            events.Ignore(x => x.Id);
+            events.HasKey(x => x.Sequence);
+        }
         events.Property(x => x.Sequence).ValueGeneratedNever();
         events.Property(x => x.Payload).IsRequired();
         events.Property(x => x.PreviousHash).HasMaxLength(64).IsRequired();

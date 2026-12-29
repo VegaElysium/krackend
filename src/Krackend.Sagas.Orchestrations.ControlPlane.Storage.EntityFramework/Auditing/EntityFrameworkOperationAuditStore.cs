@@ -37,6 +37,7 @@ public sealed class EntityFrameworkOperationAuditStore : IOperationAuditStore
                 var hash = ComputeHash(sequence, previousHash, payload);
                 _db.OperationAuditEvents.Add(new OperationAuditEntity
                 {
+                    Id = sequence,
                     Sequence = sequence,
                     Payload = payload,
                     PreviousHash = previousHash,

@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Security.Claims;
 using Krackend.Sagas.Orchestrations.Abstractions.Primitives;
 using Krackend.Sagas.Orchestrations.ControlPlane.Application.Design;
 using Krackend.Sagas.Orchestrations.ControlPlane.Design.Core;
@@ -208,6 +209,11 @@ public sealed class RoadmapElementPackageTests
         })
             .AddApplicationPart(typeof(StageDetailsModel).Assembly);
         await using var app = builder.Build();
+        app.Use(async (context, next) =>
+        {
+            context.User = new ClaimsPrincipal(new ClaimsIdentity([new Claim("oid", "roadmap-test-actor")], "test"));
+            await next(context);
+        });
         app.MapRazorPages();
         app.MapGet("/test-antiforgery", (HttpContext http, IAntiforgery antiforgery) =>
             Results.Text(antiforgery.GetAndStoreTokens(http).RequestToken));

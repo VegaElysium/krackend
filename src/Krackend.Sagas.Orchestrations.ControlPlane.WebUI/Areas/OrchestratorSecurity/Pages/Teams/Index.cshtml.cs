@@ -99,12 +99,19 @@ public sealed class IndexModel : PageModel
             return Page();
         }
 
-        await _service.Upsert(new UpsertTeamCommand(
+        var isCreate = string.IsNullOrWhiteSpace(Input.TeamId);
+        var teamId = await _service.Upsert(new UpsertTeamCommand(
             Input.TeamId,
             Input.Key.Trim(),
             Input.DisplayName.Trim(),
             Input.Description?.Trim() ?? string.Empty,
             User.GetOrchestratorActor()), cancellationToken);
+        if (string.IsNullOrWhiteSpace(teamId)) throw new InvalidOperationException("Team upsert did not return a resource ID.");
+        if (PageContext?.HttpContext is { } httpContext)
+        {
+            httpContext.Items["Krackend.ControlPlane.OperationAuditResourceId"] = teamId;
+            httpContext.Items["Krackend.ControlPlane.OperationAuditAction"] = isCreate ? "create" : "edit";
+        }
 
         return RedirectToPage();
     }
