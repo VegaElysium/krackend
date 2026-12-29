@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using Krackend.Sagas.Orchestrations.ControlPlane.Auditing;
+using Krackend.Sagas.Orchestrations.ControlPlane.Storage;
 using Microsoft.AspNetCore.Http;
 using Pelican.Mediator;
 
@@ -11,12 +12,15 @@ public sealed class OperationAuditPipelineBehavior<TRequest, TResponse> : IPipel
 {
     private readonly IOperationAuditStore _store;
     private readonly IHttpContextAccessor _httpContextAccessor;
+    private readonly IControlPlaneUnitOfWork _unitOfWork;
 
     /// <summary>Initializes the command audit behavior.</summary>
-    public OperationAuditPipelineBehavior(IOperationAuditStore store = null, IHttpContextAccessor httpContextAccessor = null)
+    public OperationAuditPipelineBehavior(IOperationAuditStore store = null, IHttpContextAccessor httpContextAccessor = null,
+        IControlPlaneUnitOfWork unitOfWork = null)
     {
         _store = store;
         _httpContextAccessor = httpContextAccessor;
+        _unitOfWork = unitOfWork;
     }
 
     /// <inheritdoc />
@@ -52,24 +56,32 @@ public sealed class OperationAuditPipelineBehavior<TRequest, TResponse> : IPipel
         var artifact = Property(request, "ArtifactId");
         var correlationId = Guid.NewGuid();
 
-        TResponse response;
+        TResponse response = default;
+        var nextReturned = false;
         try
         {
-            response = await next(cancellationToken);
+            if (_unitOfWork is null)
+                await ExecuteAndAudit(cancellationToken);
+            else
+                await _unitOfWork.ExecuteInTransactionAsync(ExecuteAndAudit, cancellationToken);
         }
-        catch
+        catch when (!nextReturned)
         {
             await _store.AppendAsync(new OperationAuditEvent(actor, action, resource, resourceId ?? "unknown",
                 resourceId, null, version, artifact, "failed", correlationId, DateTime.UtcNow), CancellationToken.None);
             throw;
         }
-
-        var createdId = response is string id ? id : null;
-        await _store.AppendAsync(new OperationAuditEvent(actor, action, resource, resourceId ?? createdId ?? "unknown",
-            resourceId, createdId ?? resourceId, version, artifact,
-            response is false ? "failed" : "succeeded", correlationId, DateTime.UtcNow),
-            cancellationToken);
         return response;
+
+        async Task ExecuteAndAudit(CancellationToken token)
+        {
+            response = await next(token);
+            nextReturned = true;
+            var createdId = response is string id ? id : null;
+            await _store.AppendAsync(new OperationAuditEvent(actor, action, resource, resourceId ?? createdId ?? "unknown",
+                resourceId, createdId ?? resourceId, version, artifact,
+                response is false ? "failed" : "succeeded", correlationId, DateTime.UtcNow), token);
+        }
     }
 
     private static string ResolveActor(TRequest request, HttpContext http)

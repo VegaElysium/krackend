@@ -26,8 +26,12 @@ public sealed class ArtifactDeliveryApplicationServiceTests
 
         var result = await service.Push(state.Target.Id.ToString(), "operator-7");
 
-        var call = Assert.Single(store.ReceivedCalls());
-        var auditEvent = Assert.IsType<OperationAuditEvent>(call.GetArguments()[0]);
+        var calls = store.ReceivedCalls().ToArray();
+        Assert.Equal(2, calls.Length);
+        var attempt = Assert.IsType<OperationAuditEvent>(calls[0].GetArguments()[0]);
+        Assert.Equal("attempted", attempt.Result);
+        var auditEvent = Assert.IsType<OperationAuditEvent>(calls[1].GetArguments()[0]);
+        Assert.Equal(attempt.CorrelationId, auditEvent.CorrelationId);
         Assert.Equal("operator-7", auditEvent.Actor);
         Assert.Equal("push", auditEvent.Action);
         Assert.Equal(state.Target.Id.ToString(), auditEvent.ResourceId);

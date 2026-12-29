@@ -24,7 +24,8 @@ public sealed class EntityFrameworkOperationAuditStore : IOperationAuditStore
         Validate(auditEvent);
         for (var attempt = 0; attempt < 3; attempt++)
         {
-            await using var transaction = _db.Database.IsRelational()
+            var ownsTransaction = _db.Database.IsRelational() && _db.Database.CurrentTransaction is null;
+            await using var transaction = ownsTransaction
                 ? await _db.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken)
                 : null;
             try
@@ -48,7 +49,7 @@ public sealed class EntityFrameworkOperationAuditStore : IOperationAuditStore
                     await transaction.CommitAsync(cancellationToken);
                 return new OperationAuditRecord(sequence, auditEvent, previousHash, hash);
             }
-            catch (DbUpdateConcurrencyException) when (attempt < 2)
+            catch (DbUpdateConcurrencyException) when (ownsTransaction && attempt < 2)
             {
                 if (transaction is not null)
                     await transaction.RollbackAsync(cancellationToken);

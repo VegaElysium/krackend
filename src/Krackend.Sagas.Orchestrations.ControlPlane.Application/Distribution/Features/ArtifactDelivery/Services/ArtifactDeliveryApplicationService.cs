@@ -46,6 +46,10 @@ public sealed class ArtifactDeliveryApplicationService : IArtifactDeliveryApplic
         string initiatedBy = "distribution",
         CancellationToken cancellationToken = default)
     {
+        var correlationId = Guid.NewGuid();
+        if (_auditWriter is not null)
+            await _auditWriter.RecordAsync(initiatedBy, "push", "ReleaseTarget", releaseTargetId,
+                null, null, "attempted", cancellationToken, correlationId);
         RuntimeArtifactDeliveryResult result;
         try
         {
@@ -55,13 +59,13 @@ public sealed class ArtifactDeliveryApplicationService : IArtifactDeliveryApplic
         {
             if (_auditWriter is not null)
                 await _auditWriter.RecordAsync(initiatedBy, "push", "ReleaseTarget", releaseTargetId,
-                    null, null, "failed", CancellationToken.None);
+                    null, null, "failed", CancellationToken.None, correlationId);
             throw;
         }
 
         if (_auditWriter is not null)
             await _auditWriter.RecordAsync(initiatedBy, "push", "ReleaseTarget", releaseTargetId,
-                null, result.ArtifactId, result.Succeeded ? "succeeded" : "failed", cancellationToken);
+                null, result.ArtifactId, result.Succeeded ? "succeeded" : "failed", cancellationToken, correlationId);
         return result;
     }
 

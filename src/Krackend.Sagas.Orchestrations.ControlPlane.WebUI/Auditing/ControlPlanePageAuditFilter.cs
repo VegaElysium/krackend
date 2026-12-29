@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using Krackend.Sagas.Orchestrations.ControlPlane.Auditing;
+using Krackend.Sagas.Orchestrations.ControlPlane.Storage;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Filters;
 using Microsoft.AspNetCore.Mvc.Infrastructure;
@@ -26,6 +27,7 @@ public sealed class ControlPlanePageAuditFilter : IAsyncPageFilter
         }
 
         var store = context.HttpContext.RequestServices.GetService<IOperationAuditStore>();
+        var unitOfWork = context.HttpContext.RequestServices.GetService<IControlPlaneUnitOfWork>();
         var identity = context.HttpContext.User.Identities.FirstOrDefault(value => value.IsAuthenticated);
         if (store is null || identity is null)
         {
@@ -66,28 +68,38 @@ public sealed class ControlPlanePageAuditFilter : IAsyncPageFilter
             ? version?.ToString() : null;
         var correlationId = Guid.NewGuid();
         context.HttpContext.Response.Headers["X-Correlation-Id"] = correlationId.ToString("D");
-        PageHandlerExecutedContext executed;
+        if (area == "OrchestratorDistribution" && action.Contains("push", StringComparison.OrdinalIgnoreCase))
+            await Append("attempted", context.HttpContext.RequestAborted);
+        var nextReturned = false;
         try
         {
-            executed = await next();
+            if (unitOfWork is null || area == "OrchestratorDistribution")
+                await ExecuteAndAudit(context.HttpContext.RequestAborted);
+            else
+                await unitOfWork.ExecuteInTransactionAsync(ExecuteAndAudit, context.HttpContext.RequestAborted);
         }
-        catch
+        catch when (!nextReturned)
         {
             await Append("failed");
             throw;
         }
 
-        var status = (executed.Result as IStatusCodeActionResult)?.StatusCode;
-        var jsonValue = (executed.Result as JsonResult)?.Value;
-        var jsonSucceeded = (jsonValue?.GetType().GetProperty("success") ?? jsonValue?.GetType().GetProperty("succeeded"))
-            ?.GetValue(jsonValue) as bool?;
-        var failed = executed.Exception is not null || executed.Result is PageResult ||
-            status >= 400 || jsonSucceeded == false;
-        await Append(failed ? "failed" : "succeeded");
+        async Task ExecuteAndAudit(CancellationToken cancellationToken)
+        {
+            var executed = await next();
+            nextReturned = true;
+            var status = (executed.Result as IStatusCodeActionResult)?.StatusCode;
+            var jsonValue = (executed.Result as JsonResult)?.Value;
+            var jsonSucceeded = (jsonValue?.GetType().GetProperty("success") ?? jsonValue?.GetType().GetProperty("succeeded"))
+                ?.GetValue(jsonValue) as bool?;
+            var failed = executed.Exception is not null || executed.Result is PageResult ||
+                status >= 400 || jsonSucceeded == false;
+            await Append(failed ? "failed" : "succeeded", cancellationToken);
+        }
 
-        Task Append(string result) => store.AppendAsync(new OperationAuditEvent(
+        Task Append(string result, CancellationToken cancellationToken = default) => store.AppendAsync(new OperationAuditEvent(
             actor, action, area + page, resourceId, resourceId == "unknown" ? null : resourceId,
             result == "succeeded" ? resourceId : null, versionId, null, result,
-            correlationId, DateTime.UtcNow), CancellationToken.None);
+            correlationId, DateTime.UtcNow), cancellationToken);
     }
 }

@@ -57,6 +57,54 @@ public sealed class OperationAuditStoreTests
         Assert.True(await store.VerifyChainAsync());
     }
 
+    [Fact]
+    public async Task AuditFailureRollsBackBusinessWriteInSharedTransaction()
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        var options = new DbContextOptionsBuilder<ControlPlaneDbContext>().UseSqlite(connection).Options;
+        await using var db = new ControlPlaneDbContext(options);
+        await db.Database.EnsureCreatedAsync();
+        await db.Database.ExecuteSqlRawAsync("CREATE TABLE AuditProbe (Id INTEGER PRIMARY KEY)");
+        var unitOfWork = new EntityFrameworkControlPlaneUnitOfWork(db);
+        var store = new EntityFrameworkOperationAuditStore(db);
+
+        await Assert.ThrowsAsync<ArgumentException>(() => unitOfWork.ExecuteInTransactionAsync(async token =>
+        {
+            await db.Database.ExecuteSqlRawAsync("INSERT INTO AuditProbe (Id) VALUES (1)", token);
+            await store.AppendAsync(CreateEvent("create") with { Actor = "web-ui" }, token);
+        }));
+
+        await using var command = connection.CreateCommand();
+        command.CommandText = "SELECT COUNT(*) FROM AuditProbe";
+        Assert.Equal(0L, (long)await command.ExecuteScalarAsync());
+        Assert.True(await store.VerifyChainAsync());
+    }
+
+    [Fact]
+    public async Task BusinessWriteAndAuditEventCommitTogether()
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        var options = new DbContextOptionsBuilder<ControlPlaneDbContext>().UseSqlite(connection).Options;
+        await using var db = new ControlPlaneDbContext(options);
+        await db.Database.EnsureCreatedAsync();
+        await db.Database.ExecuteSqlRawAsync("CREATE TABLE AuditProbe (Id INTEGER PRIMARY KEY)");
+        var unitOfWork = new EntityFrameworkControlPlaneUnitOfWork(db);
+        var store = new EntityFrameworkOperationAuditStore(db);
+
+        await unitOfWork.ExecuteInTransactionAsync(async token =>
+        {
+            await db.Database.ExecuteSqlRawAsync("INSERT INTO AuditProbe (Id) VALUES (1)", token);
+            await store.AppendAsync(CreateEvent("create"), token);
+        });
+
+        await using var command = connection.CreateCommand();
+        command.CommandText = "SELECT COUNT(*) FROM AuditProbe";
+        Assert.Equal(1L, (long)await command.ExecuteScalarAsync());
+        Assert.True(await store.VerifyChainAsync());
+    }
+
     private static OperationAuditEvent CreateEvent(string action)
         => new("operator-42", action, "OrchestrationVersion", "version-1", "draft", "review", "version-1", null,
             "succeeded", Guid.NewGuid(), DateTime.UtcNow);

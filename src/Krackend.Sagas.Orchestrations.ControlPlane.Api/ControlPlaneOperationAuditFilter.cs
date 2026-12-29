@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using Krackend.Sagas.Orchestrations.ControlPlane.Auditing;
+using Krackend.Sagas.Orchestrations.ControlPlane.Storage;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
@@ -17,6 +18,7 @@ internal sealed class ControlPlaneOperationAuditFilter
         var store = http.RequestServices.GetService<IOperationAuditStore>();
         if (store is null)
             return await next(context);
+        var unitOfWork = http.RequestServices.GetService<IControlPlaneUnitOfWork>();
 
         if (http.User.Identities.All(identity => !identity.IsAuthenticated))
             return Results.StatusCode(StatusCodes.Status403Forbidden);
@@ -25,6 +27,9 @@ internal sealed class ControlPlaneOperationAuditFilter
         http.Items["Krackend.ControlPlane.OperationAuditBoundary"] = true;
         var route = (http.GetEndpoint() as RouteEndpoint)?.RoutePattern.RawText ?? http.Request.Path.Value ?? string.Empty;
         var action = Action(route, http.Request.Method);
+        var transactional = route.Contains("/design/", StringComparison.OrdinalIgnoreCase) ||
+            route.Contains("/security/teams", StringComparison.OrdinalIgnoreCase) ||
+            route.EndsWith("/distribution/releases", StringComparison.OrdinalIgnoreCase);
         var resourceId = http.Request.RouteValues
             .FirstOrDefault(item => item.Key.EndsWith("Id", StringComparison.OrdinalIgnoreCase)).Value?.ToString();
         var versionId = http.Request.RouteValues.TryGetValue("versionId", out var version) ? version?.ToString() : null;
@@ -34,31 +39,44 @@ internal sealed class ControlPlaneOperationAuditFilter
             .FirstOrDefault(value => !string.IsNullOrWhiteSpace(value));
         var correlationId = Guid.NewGuid();
         http.Response.Headers["X-Correlation-Id"] = correlationId.ToString("D");
+        if (action == "push")
+            await store.AppendAsync(new OperationAuditEvent(actor, action, ResourceType(route),
+                resourceId ?? "unknown", resourceId, null, versionId, artifactId, "attempted", correlationId, DateTime.UtcNow),
+                http.RequestAborted);
 
-        object result;
+        object result = null;
+        var nextReturned = false;
         try
         {
-            result = await next(context);
+            if (unitOfWork is null || !transactional)
+                await ExecuteAndAudit(http.RequestAborted);
+            else
+                await unitOfWork.ExecuteInTransactionAsync(ExecuteAndAudit, http.RequestAborted);
         }
-        catch
+        catch when (!nextReturned)
         {
             await store.AppendAsync(new OperationAuditEvent(actor, action, ResourceType(route),
                 resourceId ?? "unknown", resourceId, null, versionId, artifactId, "failed", correlationId, DateTime.UtcNow),
                 CancellationToken.None);
             throw;
         }
-
-        var status = (result as IStatusCodeHttpResult)?.StatusCode ?? StatusCodes.Status200OK;
-        var value = (result as IValueHttpResult)?.Value;
-        var createdId = value?.GetType().GetProperty("id")?.GetValue(value)?.ToString();
-        var succeeded = (value?.GetType().GetProperty("succeeded") ?? value?.GetType().GetProperty("Succeeded"))
-            ?.GetValue(value) as bool?;
-        var resultArtifactId = value?.GetType().GetProperty("ArtifactId")?.GetValue(value)?.ToString();
-        await store.AppendAsync(new OperationAuditEvent(actor, action, ResourceType(route),
-            resourceId ?? createdId ?? "unknown", resourceId, createdId ?? resourceId, versionId,
-            artifactId ?? resultArtifactId, status < 400 && succeeded != false ? "succeeded" : "failed",
-            correlationId, DateTime.UtcNow), http.RequestAborted);
         return result;
+
+        async Task ExecuteAndAudit(CancellationToken cancellationToken)
+        {
+            result = await next(context);
+            nextReturned = true;
+            var status = (result as IStatusCodeHttpResult)?.StatusCode ?? StatusCodes.Status200OK;
+            var value = (result as IValueHttpResult)?.Value;
+            var createdId = value?.GetType().GetProperty("id")?.GetValue(value)?.ToString();
+            var succeeded = (value?.GetType().GetProperty("succeeded") ?? value?.GetType().GetProperty("Succeeded"))
+                ?.GetValue(value) as bool?;
+            var resultArtifactId = value?.GetType().GetProperty("ArtifactId")?.GetValue(value)?.ToString();
+            await store.AppendAsync(new OperationAuditEvent(actor, action, ResourceType(route),
+                resourceId ?? createdId ?? "unknown", resourceId, createdId ?? resourceId, versionId,
+                artifactId ?? resultArtifactId, status < 400 && succeeded != false ? "succeeded" : "failed",
+                correlationId, DateTime.UtcNow), cancellationToken);
+        }
     }
 
     private static string Action(string route, string method)

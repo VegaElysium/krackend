@@ -34,23 +34,32 @@ public sealed class ReleaseApplicationService : IReleaseApplicationService
 
     public async Task<string> Create(CreateReleaseInput input, CancellationToken cancellationToken = default)
     {
-        string releaseId;
+        string releaseId = null;
+        var coreReturned = false;
         try
         {
-            releaseId = await CreateCore(input, cancellationToken);
+            if (_auditWriter is null)
+                await ExecuteAndAudit(cancellationToken);
+            else
+                await _auditWriter.ExecuteInTransactionAsync(ExecuteAndAudit, cancellationToken);
         }
-        catch
+        catch when (!coreReturned)
         {
             if (_auditWriter is not null && input is not null)
                 await _auditWriter.RecordAsync(input.RequestedBy, "release", "Release", "unknown", null,
                     input.ArtifactId, "failed", CancellationToken.None);
             throw;
         }
-
-        if (_auditWriter is not null)
-            await _auditWriter.RecordAsync(input.RequestedBy, "release", "Release", releaseId, null,
-                input.ArtifactId, "succeeded", cancellationToken);
         return releaseId;
+
+        async Task ExecuteAndAudit(CancellationToken token)
+        {
+            releaseId = await CreateCore(input, token);
+            coreReturned = true;
+            if (_auditWriter is not null)
+                await _auditWriter.RecordAsync(input.RequestedBy, "release", "Release", releaseId, null,
+                    input.ArtifactId, "succeeded", token);
+        }
     }
 
     private async Task<string> CreateCore(CreateReleaseInput input, CancellationToken cancellationToken)

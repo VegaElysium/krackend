@@ -68,8 +68,12 @@ public sealed class ControlPlaneApiActorTests
         using var response = await SendAsync(host.App, "push");
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        var call = Assert.Single(store.ReceivedCalls().Where(x => x.GetMethodInfo().Name == nameof(IOperationAuditStore.AppendAsync)));
-        var auditEvent = Assert.IsType<OperationAuditEvent>(call.GetArguments()[0]);
+        var calls = store.ReceivedCalls().Where(x => x.GetMethodInfo().Name == nameof(IOperationAuditStore.AppendAsync)).ToArray();
+        Assert.Equal(2, calls.Length);
+        var attempt = Assert.IsType<OperationAuditEvent>(calls[0].GetArguments()[0]);
+        Assert.Equal("attempted", attempt.Result);
+        var auditEvent = Assert.IsType<OperationAuditEvent>(calls[1].GetArguments()[0]);
+        Assert.Equal(attempt.CorrelationId, auditEvent.CorrelationId);
         Assert.Equal("failed", auditEvent.Result);
         Assert.Equal("artifact-3", auditEvent.ArtifactId);
         Assert.Equal("target", auditEvent.ResourceId);
