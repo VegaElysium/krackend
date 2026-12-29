@@ -1,6 +1,8 @@
 using Krackend.Sagas.Orchestrations.ControlPlane.Auditing;
+using Krackend.Sagas.Orchestrations.Abstractions.Primitives;
 using Krackend.Sagas.Orchestrations.ControlPlane.Storage.EntityFramework.Auditing;
 using Krackend.Sagas.Orchestrations.ControlPlane.Storage.EntityFramework.Infrastructure;
+using Krackend.Sagas.Orchestrations.ControlPlane.Storage.EntityFramework.Security.Entities;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 
@@ -103,6 +105,60 @@ public sealed class OperationAuditStoreTests
         command.CommandText = "SELECT COUNT(*) FROM AuditProbe";
         Assert.Equal(1L, (long)await command.ExecuteScalarAsync());
         Assert.True(await store.VerifyChainAsync());
+    }
+
+    [Fact]
+    public async Task TeamStateReferencesChangeWithPersistedTeamMetadata()
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        var options = new DbContextOptionsBuilder<ControlPlaneDbContext>().UseSqlite(connection).Options;
+        await using var db = new ControlPlaneDbContext(options);
+        await db.Database.EnsureCreatedAsync();
+        var id = new Id(Ulid.NewUlid());
+        db.Teams.Add(new TeamEntity { Id = id, Key = "operators", DisplayName = "Operators",
+            IsActive = true, CreatedOnUtc = DateTime.UtcNow });
+        await db.SaveChangesAsync();
+        var references = new EntityFrameworkOperationAuditResourceReferenceProvider(db);
+        var before = await references.ReadAsync("teams", id.ToString());
+
+        var team = await db.Teams.SingleAsync();
+        team.DisplayName = "Platform Operators";
+        await db.SaveChangesAsync();
+        var after = await references.ReadAsync("teams", id.ToString());
+
+        Assert.StartsWith("sha256:", before.Fingerprint);
+        Assert.NotEqual(before.Fingerprint, after.Fingerprint);
+        Assert.Null(after.VersionId);
+        Assert.Null(after.ArtifactId);
+    }
+
+    [Fact]
+    public async Task RemovedTeamMemberHasNoAfterReference()
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        var options = new DbContextOptionsBuilder<ControlPlaneDbContext>().UseSqlite(connection).Options;
+        await using var db = new ControlPlaneDbContext(options);
+        await db.Database.EnsureCreatedAsync();
+        var teamId = new Id(Ulid.NewUlid());
+        var memberId = new Id(Ulid.NewUlid());
+        db.Teams.Add(new TeamEntity { Id = teamId, Key = "operators", DisplayName = "Operators",
+            CreatedOnUtc = DateTime.UtcNow });
+        db.TeamMembers.Add(new TeamMemberEntity { Id = memberId, TeamId = teamId,
+            ExternalUserId = "operator-42", CreatedOnUtc = DateTime.UtcNow });
+        await db.SaveChangesAsync();
+        var references = new EntityFrameworkOperationAuditResourceReferenceProvider(db);
+        var resourceId = $"{teamId}/operator-42";
+        var before = await references.ReadAsync("members", resourceId);
+
+        var member = await db.TeamMembers.SingleAsync();
+        db.TeamMembers.Remove(member);
+        await db.SaveChangesAsync();
+        var after = await references.ReadAsync("members", resourceId);
+
+        Assert.StartsWith("sha256:", before.Fingerprint);
+        Assert.Null(after);
     }
 
     private static OperationAuditEvent CreateEvent(string action)

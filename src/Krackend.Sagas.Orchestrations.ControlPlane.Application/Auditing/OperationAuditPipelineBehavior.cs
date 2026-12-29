@@ -13,14 +13,16 @@ public sealed class OperationAuditPipelineBehavior<TRequest, TResponse> : IPipel
     private readonly IOperationAuditStore _store;
     private readonly IHttpContextAccessor _httpContextAccessor;
     private readonly IControlPlaneUnitOfWork _unitOfWork;
+    private readonly IOperationAuditResourceReferenceProvider _references;
 
     /// <summary>Initializes the command audit behavior.</summary>
     public OperationAuditPipelineBehavior(IOperationAuditStore store = null, IHttpContextAccessor httpContextAccessor = null,
-        IControlPlaneUnitOfWork unitOfWork = null)
+        IControlPlaneUnitOfWork unitOfWork = null, IOperationAuditResourceReferenceProvider references = null)
     {
         _store = store;
         _httpContextAccessor = httpContextAccessor;
         _unitOfWork = unitOfWork;
+        _references = references;
     }
 
     /// <inheritdoc />
@@ -58,6 +60,7 @@ public sealed class OperationAuditPipelineBehavior<TRequest, TResponse> : IPipel
 
         TResponse response = default;
         var nextReturned = false;
+        OperationAuditResourceReference before = null;
         try
         {
             if (_unitOfWork is null)
@@ -68,20 +71,29 @@ public sealed class OperationAuditPipelineBehavior<TRequest, TResponse> : IPipel
         catch when (!nextReturned)
         {
             await _store.AppendAsync(new OperationAuditEvent(actor, action, resource, resourceId ?? "unknown",
-                resourceId, null, version, artifact, "failed", correlationId, DateTime.UtcNow), CancellationToken.None);
+                before?.Fingerprint ?? resourceId, null, version ?? before?.VersionId,
+                artifact ?? before?.ArtifactId, "failed", correlationId, DateTime.UtcNow), CancellationToken.None);
             throw;
         }
         return response;
 
         async Task ExecuteAndAudit(CancellationToken token)
         {
+            if (action is not ("create" or "submit") && _references is not null && resourceId is not null)
+                before = await _references.ReadAsync(resource, resourceId, token);
             response = await next(token);
             nextReturned = true;
             var createdId = response is string id ? id : null;
-            var resolvedVersion = version ?? (typeName is "CreateOrchestrationVersionCommand" or "UpdateOrchestrationVersionCommand"
+            var auditedResourceId = (action is "create" or "submit") && createdId is not null ? createdId
+                : resourceId ?? createdId ?? "unknown";
+            var after = _references is not null && auditedResourceId != "unknown"
+                ? await _references.ReadAsync(resource, auditedResourceId, token) : null;
+            var resolvedVersion = version ?? after?.VersionId ?? before?.VersionId ??
+                (typeName is "CreateOrchestrationVersionCommand" or "UpdateOrchestrationVersionCommand"
                 ? createdId ?? resourceId : null);
-            await _store.AppendAsync(new OperationAuditEvent(actor, action, resource, resourceId ?? createdId ?? "unknown",
-                resourceId, createdId ?? resourceId, resolvedVersion, artifact,
+            await _store.AppendAsync(new OperationAuditEvent(actor, action, resource, auditedResourceId,
+                before?.Fingerprint ?? (action is "create" or "submit" ? null : resourceId),
+                after?.Fingerprint ?? auditedResourceId, resolvedVersion, artifact ?? after?.ArtifactId ?? before?.ArtifactId,
                 response is false ? "failed" : "succeeded", correlationId, DateTime.UtcNow), token);
         }
     }

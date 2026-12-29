@@ -1,6 +1,6 @@
 namespace Krackend.Sagas.Orchestrations.ControlPlane.Auditing;
 
-/// <summary>Describes a completed control-plane operation without storing request payloads or credentials.</summary>
+/// <summary>Describes a control-plane operation attempt or outcome without storing payloads or credentials.</summary>
 public sealed record OperationAuditEvent(
     string Actor,
     string Action,

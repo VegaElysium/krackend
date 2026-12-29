@@ -73,6 +73,7 @@ public static class ServiceCollectionExtensions
 
         services.TryAddScoped<IControlPlaneUnitOfWork, EntityFrameworkControlPlaneUnitOfWork>();
         services.TryAddScoped<IOperationAuditStore, EntityFrameworkOperationAuditStore>();
+        services.TryAddScoped<IOperationAuditResourceReferenceProvider, EntityFrameworkOperationAuditResourceReferenceProvider>();
         services.TryAddSingleton<ISieveProcessor, SieveProcessor>();
 
         services.AddScoped<IDomainRepository, DomainRepository>();

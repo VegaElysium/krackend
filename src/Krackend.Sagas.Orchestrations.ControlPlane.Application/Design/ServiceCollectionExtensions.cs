@@ -2,6 +2,8 @@ using FluentValidation;
 using global::ButterMorph.DependencyInjection;
 using Krackend.Sagas.Orchestrations.SchemaRegistry.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Krackend.Sagas.Orchestrations.ControlPlane.Application.Auditing;
 using Pelican.Mediator;
 
 namespace Krackend.Sagas.Orchestrations.ControlPlane.Application.Design;
@@ -19,6 +21,8 @@ public static class ServiceCollectionExtensions
     public static IServiceCollection AddOrchestratorDesignApplication(this IServiceCollection services)
     {
         services.AddPelican(typeof(ServiceCollectionExtensions).Assembly);
+        services.AddHttpContextAccessor();
+        services.TryAddEnumerable(ServiceDescriptor.Transient(typeof(IPipelineBehavior<,>), typeof(OperationAuditPipelineBehavior<,>)));
         services.AddButterMorph();
         services.AddKrackendSchemaRegistry();
         services.AddValidatorsFromAssemblyContaining<CreateOrchestrationDefinitionCommandValidator>();

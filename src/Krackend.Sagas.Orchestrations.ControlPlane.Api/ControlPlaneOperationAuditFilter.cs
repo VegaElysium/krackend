@@ -19,6 +19,7 @@ internal sealed class ControlPlaneOperationAuditFilter
         if (store is null)
             return await next(context);
         var unitOfWork = http.RequestServices.GetService<IControlPlaneUnitOfWork>();
+        var references = http.RequestServices.GetService<IOperationAuditResourceReferenceProvider>();
 
         if (http.User.Identities.All(identity => !identity.IsAuthenticated))
             return Results.StatusCode(StatusCodes.Status403Forbidden);
@@ -26,12 +27,26 @@ internal sealed class ControlPlaneOperationAuditFilter
         var actor = EndpointRouteBuilderExtensions.NormalizeActor((string)null, http.User);
         http.Items["Krackend.ControlPlane.OperationAuditBoundary"] = true;
         var route = (http.GetEndpoint() as RouteEndpoint)?.RoutePattern.RawText ?? http.Request.Path.Value ?? string.Empty;
-        var action = Action(route, http.Request.Method);
+        var activeStatus = context.Arguments.Select(argument => argument?.GetType().GetProperty("IsActive")?.GetValue(argument))
+            .OfType<bool>().Select(value => (bool?)value).FirstOrDefault();
+        var action = route.EndsWith("/status", StringComparison.OrdinalIgnoreCase) && activeStatus.HasValue
+            ? activeStatus.Value ? "enable" : "disable" : Action(route, http.Request.Method);
+        var createsResource = action is "create" or "submit" or "release";
+        var resourceType = ResourceType(route);
         var transactional = route.Contains("/design/", StringComparison.OrdinalIgnoreCase) ||
             route.Contains("/security/teams", StringComparison.OrdinalIgnoreCase) ||
             route.EndsWith("/distribution/releases", StringComparison.OrdinalIgnoreCase);
         var resourceId = http.Request.RouteValues
-            .FirstOrDefault(item => item.Key.EndsWith("Id", StringComparison.OrdinalIgnoreCase)).Value?.ToString();
+            .LastOrDefault(item => item.Key.EndsWith("Id", StringComparison.OrdinalIgnoreCase)).Value?.ToString();
+        if (resourceType == "members" && http.Request.RouteValues.TryGetValue("teamId", out var teamValue))
+        {
+            var externalUserId = http.Request.RouteValues.TryGetValue("externalUserId", out var userValue)
+                ? userValue?.ToString()
+                : context.Arguments.Select(argument => argument?.GetType().GetProperty("ExternalUserId")?.GetValue(argument)?.ToString())
+                    .FirstOrDefault(value => !string.IsNullOrWhiteSpace(value));
+            if (!string.IsNullOrWhiteSpace(externalUserId))
+                resourceId = $"{teamValue}/{externalUserId}";
+        }
         var versionId = http.Request.RouteValues.TryGetValue("versionId", out var version) ? version?.ToString() : null;
         versionId ??= context.Arguments.Select(argument => argument?.GetType().GetProperty("Version")?.GetValue(argument)?.ToString())
             .FirstOrDefault(value => !string.IsNullOrWhiteSpace(value));
@@ -46,6 +61,7 @@ internal sealed class ControlPlaneOperationAuditFilter
 
         object result = null;
         var nextReturned = false;
+        OperationAuditResourceReference before = null;
         try
         {
             if (unitOfWork is null || !transactional)
@@ -56,7 +72,9 @@ internal sealed class ControlPlaneOperationAuditFilter
         catch when (!nextReturned)
         {
             await store.AppendAsync(new OperationAuditEvent(actor, action, ResourceType(route),
-                resourceId ?? "unknown", resourceId, null, versionId, artifactId, "failed", correlationId, DateTime.UtcNow),
+                resourceId ?? "unknown", before?.Fingerprint ?? resourceId, null,
+                versionId ?? before?.VersionId, artifactId ?? before?.ArtifactId,
+                "failed", correlationId, DateTime.UtcNow),
                 CancellationToken.None);
             throw;
         }
@@ -64,6 +82,8 @@ internal sealed class ControlPlaneOperationAuditFilter
 
         async Task ExecuteAndAudit(CancellationToken cancellationToken)
         {
+            if (!createsResource && references is not null && resourceId is not null)
+                before = await references.ReadAsync(resourceType, resourceId, cancellationToken);
             result = await next(context);
             nextReturned = true;
             var status = (result as IStatusCodeHttpResult)?.StatusCode ?? StatusCodes.Status200OK;
@@ -72,10 +92,17 @@ internal sealed class ControlPlaneOperationAuditFilter
             var succeeded = (value?.GetType().GetProperty("succeeded") ?? value?.GetType().GetProperty("Succeeded"))
                 ?.GetValue(value) as bool?;
             var resultArtifactId = value?.GetType().GetProperty("ArtifactId")?.GetValue(value)?.ToString();
-            await store.AppendAsync(new OperationAuditEvent(actor, action, ResourceType(route),
-                resourceId ?? createdId ?? "unknown", resourceId, createdId ?? resourceId,
-                versionId ?? (route.EndsWith("/versions", StringComparison.OrdinalIgnoreCase) ? createdId : null),
-                artifactId ?? resultArtifactId, status < 400 && succeeded != false ? "succeeded" : "failed",
+            var auditedResourceId = createsResource && !string.IsNullOrWhiteSpace(createdId)
+                ? createdId : resourceId ?? createdId ?? "unknown";
+            var after = references is not null && auditedResourceId != "unknown"
+                ? await references.ReadAsync(resourceType, auditedResourceId, cancellationToken) : null;
+            await store.AppendAsync(new OperationAuditEvent(actor, action, resourceType,
+                auditedResourceId, before?.Fingerprint ?? (createsResource ? null : resourceId),
+                after?.Fingerprint ?? (action == "retire" ? null : auditedResourceId),
+                versionId ?? after?.VersionId ?? before?.VersionId ??
+                    (route.EndsWith("/versions", StringComparison.OrdinalIgnoreCase) ? createdId : null),
+                artifactId ?? resultArtifactId ?? after?.ArtifactId ?? before?.ArtifactId,
+                status < 400 && succeeded != false ? "succeeded" : "failed",
                 correlationId, DateTime.UtcNow), cancellationToken);
         }
     }

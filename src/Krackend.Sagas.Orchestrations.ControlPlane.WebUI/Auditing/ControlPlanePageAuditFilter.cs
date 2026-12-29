@@ -28,6 +28,7 @@ public sealed class ControlPlanePageAuditFilter : IAsyncPageFilter
 
         var store = context.HttpContext.RequestServices.GetService<IOperationAuditStore>();
         var unitOfWork = context.HttpContext.RequestServices.GetService<IControlPlaneUnitOfWork>();
+        var references = context.HttpContext.RequestServices.GetService<IOperationAuditResourceReferenceProvider>();
         var identity = context.HttpContext.User.Identities.FirstOrDefault(value => value.IsAuthenticated);
         if (store is null)
         {
@@ -74,6 +75,9 @@ public sealed class ControlPlanePageAuditFilter : IAsyncPageFilter
             ? version?.ToString() : null;
         var correlationId = Guid.NewGuid();
         context.HttpContext.Response.Headers["X-Correlation-Id"] = correlationId.ToString("D");
+        var resourceType = area + page;
+        OperationAuditResourceReference before = null;
+        OperationAuditResourceReference after = null;
         if (area == "OrchestratorDistribution" && action.Contains("push", StringComparison.OrdinalIgnoreCase))
             await Append("attempted", context.HttpContext.RequestAborted);
         var nextReturned = false;
@@ -92,8 +96,15 @@ public sealed class ControlPlanePageAuditFilter : IAsyncPageFilter
 
         async Task ExecuteAndAudit(CancellationToken cancellationToken)
         {
+            if (action != "create" && references is not null && resourceId != "unknown")
+                before = await references.ReadAsync(resourceType, resourceId, cancellationToken);
             var executed = await next();
             nextReturned = true;
+            if (resourceId == "unknown" && executed.Result is RedirectToPageResult redirect)
+                resourceId = redirect.RouteValues?.FirstOrDefault(item => item.Key.EndsWith("Id", StringComparison.OrdinalIgnoreCase))
+                    .Value?.ToString() ?? resourceId;
+            if (references is not null && resourceId != "unknown")
+                after = await references.ReadAsync(resourceType, resourceId, cancellationToken);
             var status = (executed.Result as IStatusCodeActionResult)?.StatusCode;
             var jsonValue = (executed.Result as JsonResult)?.Value;
             var jsonSucceeded = (jsonValue?.GetType().GetProperty("success") ?? jsonValue?.GetType().GetProperty("succeeded"))
@@ -104,8 +115,9 @@ public sealed class ControlPlanePageAuditFilter : IAsyncPageFilter
         }
 
         Task Append(string result, CancellationToken cancellationToken = default) => store.AppendAsync(new OperationAuditEvent(
-            actor, action, area + page, resourceId, resourceId == "unknown" ? null : resourceId,
-            result == "succeeded" ? resourceId : null, versionId, null, result,
+            actor, action, resourceType, resourceId, before?.Fingerprint ?? (resourceId == "unknown" ? null : resourceId),
+            result == "attempted" ? null : after?.Fingerprint ?? (result == "succeeded" ? resourceId : null),
+            versionId ?? after?.VersionId ?? before?.VersionId, after?.ArtifactId ?? before?.ArtifactId, result,
             correlationId, DateTime.UtcNow), cancellationToken);
     }
 }

@@ -154,7 +154,68 @@ public sealed class ControlPlaneApiActorTests
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
         var call = Assert.Single(store.ReceivedCalls().Where(x => x.GetMethodInfo().Name == nameof(IOperationAuditStore.AppendAsync)));
         var auditEvent = Assert.IsType<OperationAuditEvent>(call.GetArguments()[0]);
+        Assert.Equal("version-17", auditEvent.ResourceId);
+        Assert.Null(auditEvent.BeforeReference);
         Assert.Equal("version-17", auditEvent.VersionId);
+    }
+
+    [Fact]
+    public async Task SubmittedReviewAuditCarriesTheCreatedReviewIdAndParentVersion()
+    {
+        var store = Substitute.For<IOperationAuditStore>();
+        await using var host = await BuildHostAsync(
+            new ClaimsPrincipal(new ClaimsIdentity([new Claim("oid", "operator-17")], "test")), auditStore: store);
+        host.Reviews.Request(Arg.Any<CPDesign.RequestOrchestrationVersionReviewCommand>(), Arg.Any<CancellationToken>())
+            .Returns("review-17");
+
+        using var response = await SendAsync(host.App, "request");
+
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        var call = Assert.Single(store.ReceivedCalls().Where(x => x.GetMethodInfo().Name == nameof(IOperationAuditStore.AppendAsync)));
+        var auditEvent = Assert.IsType<OperationAuditEvent>(call.GetArguments()[0]);
+        Assert.Equal("review-17", auditEvent.ResourceId);
+        Assert.Equal("version", auditEvent.VersionId);
+    }
+
+    [Fact]
+    public async Task ActivationAuditUsesPersistedBeforeAndAfterReferences()
+    {
+        var store = Substitute.For<IOperationAuditStore>();
+        var references = Substitute.For<IOperationAuditResourceReferenceProvider>();
+        references.ReadAsync("orchestrations", "definition", Arg.Any<CancellationToken>())
+            .Returns(new OperationAuditResourceReference("sha256:before", null, null),
+                new OperationAuditResourceReference("sha256:after", null, null));
+        await using var host = await BuildHostAsync(
+            new ClaimsPrincipal(new ClaimsIdentity([new Claim("oid", "operator-17")], "test")),
+            auditStore: store, references: references);
+        host.Definitions.Activate(Arg.Any<CPDesign.ActivateOrchestrationDefinitionCommand>(), Arg.Any<CancellationToken>())
+            .Returns(true);
+
+        using var response = await SendAsync(host.App, "activate");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var call = Assert.Single(store.ReceivedCalls().Where(x => x.GetMethodInfo().Name == nameof(IOperationAuditStore.AppendAsync)));
+        var auditEvent = Assert.IsType<OperationAuditEvent>(call.GetArguments()[0]);
+        Assert.Equal("sha256:before", auditEvent.BeforeReference);
+        Assert.Equal("sha256:after", auditEvent.AfterReference);
+    }
+
+    [Fact]
+    public async Task TeamMemberRemovalAuditIdentifiesTeamAndMember()
+    {
+        var store = Substitute.For<IOperationAuditStore>();
+        await using var host = await BuildHostAsync(
+            new ClaimsPrincipal(new ClaimsIdentity([new Claim("oid", "operator-17")], "test")), auditStore: store);
+        using var client = host.App.GetTestClient();
+
+        using var response = await client.DeleteAsync("/api/control/security/teams/team-1/members/user-1");
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        var call = Assert.Single(store.ReceivedCalls().Where(x => x.GetMethodInfo().Name == nameof(IOperationAuditStore.AppendAsync)));
+        var auditEvent = Assert.IsType<OperationAuditEvent>(call.GetArguments()[0]);
+        Assert.Equal("team-1/user-1", auditEvent.ResourceId);
+        Assert.Equal("retire", auditEvent.Action);
+        Assert.Null(auditEvent.AfterReference);
     }
 
     [Theory]
@@ -295,12 +356,14 @@ public sealed class ControlPlaneApiActorTests
         Assert.DoesNotContain("private-provider", await response.Content.ReadAsStringAsync());
     }
 
-    private static async Task<Host> BuildHostAsync(ClaimsPrincipal principal, bool requireAuthentication = true, IOperationAuditStore auditStore = null)
+    private static async Task<Host> BuildHostAsync(ClaimsPrincipal principal, bool requireAuthentication = true,
+        IOperationAuditStore auditStore = null, IOperationAuditResourceReferenceProvider references = null)
     {
         var builder = WebApplication.CreateBuilder();
         builder.WebHost.UseTestServer();
         builder.Services.AddSingleton(principal);
         if (auditStore is not null) builder.Services.AddSingleton(auditStore);
+        if (references is not null) builder.Services.AddSingleton(references);
         builder.Services.AddAuthentication("actor-test").AddScheme<AuthenticationSchemeOptions, PrincipalAuthenticationHandler>("actor-test", _ => { });
         builder.Services.AddAuthorization(options => options.AddPolicy("writers", policy => policy.RequireAuthenticatedUser()));
         var reviews = Substitute.For<CPDesign.IOrchestrationVersionReviewApplicationService>();

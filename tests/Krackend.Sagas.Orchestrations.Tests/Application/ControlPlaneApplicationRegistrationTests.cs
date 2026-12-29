@@ -1,8 +1,11 @@
 using Krackend.Sagas.Orchestrations.Contracts.Events;
+using Krackend.Sagas.Orchestrations.ControlPlane.Application;
+using Krackend.Sagas.Orchestrations.ControlPlane.Application.Auditing;
 using Krackend.Sagas.Orchestrations.ControlPlane.Application.Design;
 using Krackend.Sagas.Orchestrations.ControlPlane.Application.Distribution;
 using Krackend.Sagas.Orchestrations.ControlPlane.Application.Security;
 using Microsoft.Extensions.DependencyInjection;
+using Pelican.Mediator;
 using DesignApplicationServices = Krackend.Sagas.Orchestrations.ControlPlane.Application.Design.ServiceCollectionExtensions;
 using DistributionApplicationServices = Krackend.Sagas.Orchestrations.ControlPlane.Application.Distribution.ServiceCollectionExtensions;
 using SecurityApplicationServices = Krackend.Sagas.Orchestrations.ControlPlane.Application.Security.ServiceCollectionExtensions;
@@ -68,6 +71,17 @@ public sealed class ControlPlaneApplicationRegistrationTests
         Assert.Contains(services, descriptor =>
             descriptor.ServiceType.IsGenericType &&
             descriptor.ServiceType.GetGenericTypeDefinition().FullName == "Pelican.Mediator.IPipelineBehavior`2");
+    }
+
+    [Fact]
+    public void FullApplicationRegistersOneOperationAuditBehavior()
+    {
+        var services = new ServiceCollection();
+
+        services.AddOrchestratorControlPlaneApplication();
+
+        Assert.Single(services.Where(descriptor => descriptor.ServiceType == typeof(IPipelineBehavior<,>) &&
+            descriptor.ImplementationType == typeof(OperationAuditPipelineBehavior<,>)));
     }
 
     private static void AssertRegistered<TService>(IServiceCollection services)

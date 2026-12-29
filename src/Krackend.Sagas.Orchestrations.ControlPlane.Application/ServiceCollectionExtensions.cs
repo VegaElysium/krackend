@@ -23,7 +23,6 @@ public static class ServiceCollectionExtensions
         DistributionApplicationServices.AddOrchestratorDistributionApplication(services);
         SecurityApplicationServices.AddOrchestratorSecurityApplication(services);
         services.AddHttpContextAccessor();
-        services.AddTransient(typeof(IPipelineBehavior<,>), typeof(OperationAuditPipelineBehavior<,>));
         return services;
     }
 }
