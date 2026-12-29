@@ -56,7 +56,7 @@ public sealed class OperationAuditPipelineBehavior<TRequest, TResponse> : IPipel
         var resourceId = Property(request, "Id", "ReviewId", "OrchestrationVersionId", "OrchestrationDefinitionId", "TeamId");
         var version = Property(request, "Version", "VersionId", "OrchestrationVersionId");
         var artifact = Property(request, "ArtifactId");
-        var correlationId = Guid.NewGuid();
+        var correlationId = new OperationAuditCorrelation().Resolve(http);
 
         TResponse response = default;
         var nextReturned = false;
@@ -102,7 +102,7 @@ public sealed class OperationAuditPipelineBehavior<TRequest, TResponse> : IPipel
     {
         var identity = http?.User.Identities.FirstOrDefault(value => value.IsAuthenticated);
         var actor = identity is not null
-            ? identity.FindFirst("oid")?.Value ?? identity.FindFirst(ClaimTypes.NameIdentifier)?.Value
+            ? identity.FindFirst("krackend:actor_id")?.Value ?? identity.FindFirst("oid")?.Value ?? identity.FindFirst(ClaimTypes.NameIdentifier)?.Value
                 ?? identity.FindFirst("sub")?.Value ?? identity.Name
             : http is null ? Property(request, "Actor", "CreatedBy", "UpdatedBy", "RequestedBy", "ApprovedBy",
                 "RejectedBy", "AbortedBy", "AppliedBy") : null;

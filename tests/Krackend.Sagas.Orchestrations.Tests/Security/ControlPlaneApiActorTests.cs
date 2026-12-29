@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using Krackend.Sagas.Orchestrations.ControlPlane.Api;
+using Krackend.Sagas.Orchestrations.ControlPlane.Api.Auditing;
 using Krackend.Sagas.Orchestrations.ControlPlane.Auditing;
 using Krackend.Sagas.Orchestrations.Abstractions.Distribution;
 using CPDesign = Krackend.Sagas.Orchestrations.ControlPlane.Application.Design;
@@ -24,6 +25,46 @@ namespace Krackend.Sagas.Orchestrations.Tests.Security;
 public sealed class ControlPlaneApiActorTests
 {
     [Fact]
+    public async Task CorrelatedExportWorksWithAndWithoutOptionalIdentitySource()
+    {
+        var correlation = Guid.NewGuid();
+        var store = Substitute.For<IOperationAuditStore>();
+        store.ReadRecentAsync(100, Arg.Any<CancellationToken>()).Returns(new[]
+        {
+            new OperationAuditRecord(1, new OperationAuditEvent("subject-1", "edit", "Team", "team-1",
+                null, null, null, null, "succeeded", correlation, DateTime.UtcNow), "", "")
+        });
+        var identity = Substitute.For<IIdentityAuditSource>();
+        identity.ReadRecentAsync(100, Arg.Any<CancellationToken>()).Returns(new IdentityAuditEntry[]
+        {
+            new("subject-1", correlation, "SignInSucceeded", "succeeded", DateTimeOffset.UtcNow)
+        });
+        var principal = new ClaimsPrincipal(new ClaimsIdentity([new Claim("krackend:actor_id", "subject-1")], "test"));
+        var path = $"/api/control/audit/correlated?actorId=subject-1&correlationId={correlation:D}";
+
+        await using (var host = await BuildHostAsync(principal, auditStore: store, identitySource: identity,
+            allowAuditRead: true))
+        {
+            using var client = host.App.GetTestClient();
+            using var response = await client.GetAsync(path);
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+            Assert.Equal(2, body.RootElement.GetArrayLength());
+            Assert.Contains(body.RootElement.EnumerateArray(), entry => entry.GetProperty("stream").GetString() == "identity");
+            Assert.DoesNotContain("metadata", await response.Content.ReadAsStringAsync(), StringComparison.OrdinalIgnoreCase);
+        }
+
+        await using (var host = await BuildHostAsync(principal, auditStore: store, allowAuditRead: true))
+        {
+            using var client = host.App.GetTestClient();
+            using var response = await client.GetAsync(path);
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+            Assert.Equal("operation", Assert.Single(body.RootElement.EnumerateArray()).GetProperty("stream").GetString());
+        }
+    }
+
+    [Fact]
     public async Task AuthenticatedReleaseCreatesAnOperationAuditEvent()
     {
         var store = Substitute.For<IOperationAuditStore>();
@@ -41,6 +82,31 @@ public sealed class ControlPlaneApiActorTests
         Assert.Equal("succeeded", record.Result);
         Assert.NotEqual(Guid.Empty, record.CorrelationId);
         Assert.Equal(record.CorrelationId.ToString("D"), response.Headers.GetValues("X-Correlation-Id").Single());
+    }
+
+    [Fact]
+    public async Task HostActorAndCorrelationIdTakePrecedenceAtHttpBoundary()
+    {
+        var correlation = Guid.NewGuid();
+        var store = Substitute.For<IOperationAuditStore>();
+        await using var host = await BuildHostAsync(new ClaimsPrincipal(new ClaimsIdentity(
+            [new Claim("krackend:actor_id", "subject-1"), new Claim("oid", "external-1")], "test")), auditStore: store);
+        using var client = host.App.GetTestClient();
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/api/control/distribution/releases")
+        {
+            Content = new StringContent(JsonSerializer.Serialize(new CPDistribution.CreateReleaseInput(
+                "artifact", "forged", "Direct", ["node"], "notes")), Encoding.UTF8, "application/json")
+        };
+        request.Headers.Add("X-Correlation-Id", correlation.ToString("N"));
+
+        using var response = await client.SendAsync(request);
+
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        var call = Assert.Single(store.ReceivedCalls().Where(x => x.GetMethodInfo().Name == nameof(IOperationAuditStore.AppendAsync)));
+        var auditEvent = Assert.IsType<OperationAuditEvent>(call.GetArguments()[0]);
+        Assert.Equal("subject-1", auditEvent.Actor);
+        Assert.Equal(correlation, auditEvent.CorrelationId);
+        Assert.Equal(correlation.ToString("D"), response.Headers.GetValues("X-Correlation-Id").Single());
     }
 
     [Fact]
@@ -357,12 +423,14 @@ public sealed class ControlPlaneApiActorTests
     }
 
     private static async Task<Host> BuildHostAsync(ClaimsPrincipal principal, bool requireAuthentication = true,
-        IOperationAuditStore auditStore = null, IOperationAuditResourceReferenceProvider references = null)
+        IOperationAuditStore auditStore = null, IOperationAuditResourceReferenceProvider references = null,
+        IIdentityAuditSource identitySource = null, bool allowAuditRead = false)
     {
         var builder = WebApplication.CreateBuilder();
         builder.WebHost.UseTestServer();
         builder.Services.AddSingleton(principal);
         if (auditStore is not null) builder.Services.AddSingleton(auditStore);
+        if (identitySource is not null) builder.Services.AddSingleton(identitySource);
         if (references is not null) builder.Services.AddSingleton(references);
         builder.Services.AddAuthentication("actor-test").AddScheme<AuthenticationSchemeOptions, PrincipalAuthenticationHandler>("actor-test", _ => { });
         builder.Services.AddAuthorization(options => options.AddPolicy("writers", policy => policy.RequireAuthenticatedUser()));
@@ -385,6 +453,7 @@ public sealed class ControlPlaneApiActorTests
         {
             options.RoutePrefix = "/api/control";
             if (requireAuthentication) options.AuthorizationPolicy = "writers";
+            if (allowAuditRead) options.Authorization.SecurityManagePolicy = "writers";
         });
         await app.StartAsync();
         return new Host(app, reviews, versions, releases, delivery, teams, definitions);

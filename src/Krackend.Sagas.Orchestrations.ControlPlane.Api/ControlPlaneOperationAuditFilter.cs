@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using Krackend.Sagas.Orchestrations.ControlPlane.Auditing;
+using Krackend.Sagas.Orchestrations.ControlPlane.Application.Auditing;
 using Krackend.Sagas.Orchestrations.ControlPlane.Storage;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
@@ -52,8 +53,7 @@ internal sealed class ControlPlaneOperationAuditFilter
             .FirstOrDefault(value => !string.IsNullOrWhiteSpace(value));
         var artifactId = context.Arguments.Select(argument => argument?.GetType().GetProperty("ArtifactId")?.GetValue(argument)?.ToString())
             .FirstOrDefault(value => !string.IsNullOrWhiteSpace(value));
-        var correlationId = Guid.NewGuid();
-        http.Response.Headers["X-Correlation-Id"] = correlationId.ToString("D");
+        var correlationId = new OperationAuditCorrelation().Resolve(http);
         if (action == "push")
             await store.AppendAsync(new OperationAuditEvent(actor, action, ResourceType(route),
                 resourceId ?? "unknown", resourceId, null, versionId, artifactId, "attempted", correlationId, DateTime.UtcNow),

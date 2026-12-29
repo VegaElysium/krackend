@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using Krackend.Sagas.Orchestrations.ControlPlane.Auditing;
+using Krackend.Sagas.Orchestrations.ControlPlane.Api.Auditing;
 using CPDesign = Krackend.Sagas.Orchestrations.ControlPlane.Application.Design;
 using DesignPagedSettings = Krackend.Sagas.Orchestrations.ControlPlane.Application.Design.ApplicationPagedSettings;
 using CPDistribution = Krackend.Sagas.Orchestrations.ControlPlane.Application.Distribution;
@@ -10,6 +11,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Krackend.Sagas.Orchestrations.ControlPlane.Api;
 
@@ -60,6 +62,17 @@ public static class EndpointRouteBuilderExtensions
             => Results.Ok(await store.ReadRecentAsync(take <= 0 ? 25 : take, cancellationToken)));
         auditGroup.MapGet("/audit/operations/verify", async ([FromServices] IOperationAuditStore store, CancellationToken cancellationToken)
             => Results.Ok(new { valid = await store.VerifyChainAsync(cancellationToken) }));
+        auditGroup.MapGet("/audit/correlated", async (int? take, string actorId, Guid? correlationId,
+            HttpContext http, [FromServices] IOperationAuditStore store, CancellationToken cancellationToken) =>
+        {
+            var count = take ?? 25;
+            if (count is < 1 or > 100 || correlationId == Guid.Empty ||
+                actorId is not null && (string.IsNullOrWhiteSpace(actorId) || actorId.Length > 128 || actorId.Any(char.IsControl)))
+                return Results.BadRequest();
+            var identity = http.RequestServices.GetService<IIdentityAuditSource>();
+            return Results.Ok(await new CorrelatedAuditQuery(store, identity).ReadAsync(
+                count, actorId, correlationId, cancellationToken));
+        });
         MapSecurity(group, options);
         MapDesign(group, options);
         MapDistribution(group, options);
@@ -499,7 +512,8 @@ public static class EndpointRouteBuilderExtensions
         if (identity is null)
             return string.IsNullOrWhiteSpace(submittedActor) ? anonymousFallback : submittedActor;
 
-        var actor = identity.FindFirst("oid")?.Value
+        var actor = identity.FindFirst("krackend:actor_id")?.Value
+            ?? identity.FindFirst("oid")?.Value
             ?? identity.FindFirst(ClaimTypes.NameIdentifier)?.Value
             ?? identity.FindFirst("sub")?.Value
             ?? identity.Name;

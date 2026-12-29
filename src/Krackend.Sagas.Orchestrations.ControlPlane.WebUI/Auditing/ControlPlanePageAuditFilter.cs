@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using Krackend.Sagas.Orchestrations.ControlPlane.Auditing;
+using Krackend.Sagas.Orchestrations.ControlPlane.Application.Auditing;
 using Krackend.Sagas.Orchestrations.ControlPlane.Storage;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Filters;
@@ -42,7 +43,8 @@ public sealed class ControlPlanePageAuditFilter : IAsyncPageFilter
             return;
         }
 
-        var actor = identity.FindFirst("oid")?.Value
+        var actor = identity.FindFirst("krackend:actor_id")?.Value
+            ?? identity.FindFirst("oid")?.Value
             ?? identity.FindFirst(ClaimTypes.NameIdentifier)?.Value
             ?? identity.FindFirst("sub")?.Value
             ?? identity.Name;
@@ -73,8 +75,7 @@ public sealed class ControlPlanePageAuditFilter : IAsyncPageFilter
         }
         var versionId = context.HttpContext.Request.RouteValues.TryGetValue("versionId", out var version)
             ? version?.ToString() : null;
-        var correlationId = Guid.NewGuid();
-        context.HttpContext.Response.Headers["X-Correlation-Id"] = correlationId.ToString("D");
+        var correlationId = new OperationAuditCorrelation().Resolve(context.HttpContext);
         var resourceType = area + page;
         var promotionPage = area == "OrchestratorDistribution" &&
             page.Contains("/Promotions/", StringComparison.OrdinalIgnoreCase);

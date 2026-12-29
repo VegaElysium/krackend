@@ -1,5 +1,6 @@
 using Krackend.Sagas.Orchestrations.WebUI.Shell.Authentication;
 using Krackend.Sagas.Orchestrations.WebUI.Shell;
+using Krackend.Sagas.Orchestrations.ControlPlane.Api.Auditing;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -81,6 +82,7 @@ public static class ServiceCollectionExtensions
             signIn.SignInText = options.LoginButtonText;
         });
         services.TryAddSingleton<IKrackendWolfAuthRegistration, KrackendWolfAuthRegistration>();
+        services.TryAddScoped<IIdentityAuditSource, WolfAuthIdentityAuditSource>();
         services.TryAddSingleton<IOrchestratorWebUIAuthenticationRegistration, KrackendWebUIAuthenticationRegistration>();
         services.AddAuthorization(options =>
         {

@@ -43,7 +43,8 @@ public sealed class ControlPlaneOperationAuditWriter
         await _store.AppendAsync(new OperationAuditEvent(actor, action, resourceType, resourceId,
             beforeReference ?? (action == "release" || resourceType == "Artifact" ? null : resourceId),
             afterReference ?? (result == "succeeded" ? resourceId : null),
-            versionId, artifactId, result, correlationId ?? Guid.NewGuid(), DateTime.UtcNow), cancellationToken);
+            versionId, artifactId, result, correlationId ?? new OperationAuditCorrelation().Resolve(_httpContextAccessor?.HttpContext),
+            DateTime.UtcNow), cancellationToken);
     }
 
     private string ResolveActor(string submittedActor)
@@ -54,7 +55,7 @@ public sealed class ControlPlaneOperationAuditWriter
 
         var identity = http?.User.Identities.FirstOrDefault(candidate => candidate.IsAuthenticated);
         var actor = identity is not null
-            ? identity.FindFirst("oid")?.Value ?? identity.FindFirst(ClaimTypes.NameIdentifier)?.Value
+            ? identity.FindFirst("krackend:actor_id")?.Value ?? identity.FindFirst("oid")?.Value ?? identity.FindFirst(ClaimTypes.NameIdentifier)?.Value
                 ?? identity.FindFirst("sub")?.Value ?? identity.Name
             : http is null ? submittedActor : null;
         if (string.IsNullOrWhiteSpace(actor) || actor.Length > 128 || actor.Any(char.IsControl) ||

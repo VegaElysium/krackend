@@ -18,6 +18,7 @@
 
   <ItemGroup>
     <PackageReference Include="WolfAuth.AspNetCore" Version="1.0.0" />
+    <ProjectReference Include="..\Krackend.Sagas.Orchestrations.ControlPlane.Api\Krackend.Sagas.Orchestrations.ControlPlane.Api.csproj" />
     <ProjectReference Include="..\Krackend.Sagas.Orchestrations.WebUI.Shell\Krackend.Sagas.Orchestrations.WebUI.Shell.csproj" />
   </ItemGroup>
 </Project>
