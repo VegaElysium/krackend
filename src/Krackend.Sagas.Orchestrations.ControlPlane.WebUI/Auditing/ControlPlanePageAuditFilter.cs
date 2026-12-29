@@ -29,9 +29,15 @@ public sealed class ControlPlanePageAuditFilter : IAsyncPageFilter
         var store = context.HttpContext.RequestServices.GetService<IOperationAuditStore>();
         var unitOfWork = context.HttpContext.RequestServices.GetService<IControlPlaneUnitOfWork>();
         var identity = context.HttpContext.User.Identities.FirstOrDefault(value => value.IsAuthenticated);
-        if (store is null || identity is null)
+        if (store is null)
         {
             await next();
+            return;
+        }
+
+        if (identity is null)
+        {
+            context.Result = new Microsoft.AspNetCore.Mvc.StatusCodeResult(403);
             return;
         }
 

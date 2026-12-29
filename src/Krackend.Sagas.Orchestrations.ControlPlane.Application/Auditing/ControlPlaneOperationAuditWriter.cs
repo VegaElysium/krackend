@@ -28,14 +28,28 @@ public sealed class ControlPlaneOperationAuditWriter
             ? _unitOfWork.ExecuteInTransactionAsync(operation, cancellationToken)
             : operation(cancellationToken);
 
+    /// <summary>Rejects a direct distribution operation that cannot be attributed to a real actor.</summary>
+    public void EnsureActor(string submittedActor) => _ = ResolveActor(submittedActor);
+
     /// <summary>Records an operation when a real actor and audit store are available.</summary>
     public async Task RecordAsync(string submittedActor, string action, string resourceType, string resourceId,
         string versionId, string artifactId, string result, CancellationToken cancellationToken = default,
         Guid? correlationId = null)
     {
+        var actor = ResolveActor(submittedActor);
+        if (actor is null)
+            return;
+
+        await _store.AppendAsync(new OperationAuditEvent(actor, action, resourceType, resourceId,
+            action == "release" ? null : resourceId, result == "succeeded" ? resourceId : null,
+            versionId, artifactId, result, correlationId ?? Guid.NewGuid(), DateTime.UtcNow), cancellationToken);
+    }
+
+    private string ResolveActor(string submittedActor)
+    {
         var http = _httpContextAccessor?.HttpContext;
         if (_store is null || http?.Items.ContainsKey("Krackend.ControlPlane.OperationAuditBoundary") == true)
-            return;
+            return null;
 
         var identity = http?.User.Identities.FirstOrDefault(candidate => candidate.IsAuthenticated);
         var actor = identity is not null
@@ -44,10 +58,7 @@ public sealed class ControlPlaneOperationAuditWriter
             : http is null ? submittedActor : null;
         if (string.IsNullOrWhiteSpace(actor) || actor.Length > 128 || actor.Any(char.IsControl) ||
             actor is "web-ui" or "api" or "distribution")
-            return;
-
-        await _store.AppendAsync(new OperationAuditEvent(actor, action, resourceType, resourceId,
-            action == "release" ? null : resourceId, result == "succeeded" ? resourceId : null,
-            versionId, artifactId, result, correlationId ?? Guid.NewGuid(), DateTime.UtcNow), cancellationToken);
+            throw new InvalidOperationException("An authenticated actor is required for an audited distribution operation.");
+        return actor;
     }
 }

@@ -65,4 +65,19 @@ public sealed class OperationAuditPipelineBehaviorTests
         Assert.True(result);
         Assert.Empty(store.ReceivedCalls());
     }
+
+    [Fact]
+    public async Task UnattributedDirectCommandIsRejectedBeforeMutation()
+    {
+        var store = Substitute.For<IOperationAuditStore>();
+        var behavior = new OperationAuditPipelineBehavior<ApproveOrchestrationVersionReviewCommand, bool>(store);
+        var invoked = false;
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => behavior.Handle(
+            new ApproveOrchestrationVersionReviewCommand("review-1", "web-ui"),
+            _ => { invoked = true; return Task.FromResult(true); }, CancellationToken.None));
+
+        Assert.False(invoked);
+        Assert.Empty(store.ReceivedCalls());
+    }
 }

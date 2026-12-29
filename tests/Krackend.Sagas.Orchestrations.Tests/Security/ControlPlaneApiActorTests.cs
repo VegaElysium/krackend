@@ -135,6 +135,28 @@ public sealed class ControlPlaneApiActorTests
         Assert.Equal("definition-17", auditEvent.AfterReference);
     }
 
+    [Fact]
+    public async Task CreatedVersionAuditCarriesTheResultingVersionId()
+    {
+        var store = Substitute.For<IOperationAuditStore>();
+        await using var host = await BuildHostAsync(
+            new ClaimsPrincipal(new ClaimsIdentity([new Claim("oid", "operator-17")], "test")), auditStore: store);
+        host.Versions.Create(Arg.Any<CPDesign.CreateOrchestrationVersionCommand>(), Arg.Any<CancellationToken>())
+            .Returns("version-17");
+        using var client = host.App.GetTestClient();
+        using var content = new StringContent(JsonSerializer.Serialize(new
+        {
+            orchestrationDefinitionId = "definition-17", versionLabel = "v1", createdBy = "forged"
+        }), Encoding.UTF8, "application/json");
+
+        using var response = await client.PostAsync("/api/control/design/orchestrations/definition-17/versions", content);
+
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        var call = Assert.Single(store.ReceivedCalls().Where(x => x.GetMethodInfo().Name == nameof(IOperationAuditStore.AppendAsync)));
+        var auditEvent = Assert.IsType<OperationAuditEvent>(call.GetArguments()[0]);
+        Assert.Equal("version-17", auditEvent.VersionId);
+    }
+
     [Theory]
     [InlineData("release")]
     [InlineData("push")]

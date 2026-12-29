@@ -33,6 +33,21 @@ public sealed class ReleaseApplicationServiceTests
     }
 
     [Fact]
+    public async Task UnattributedDirectReleaseIsRejectedBeforeCreation()
+    {
+        var artifact = Artifact("sales.sale.created");
+        var node = RuntimeNode(DistributionMode.DesignPublishesToRuntime);
+        var state = CreateState(artifact, node);
+        var store = Substitute.For<IOperationAuditStore>();
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => state.CreateService(new ControlPlaneOperationAuditWriter(store)).Create(
+            new CreateReleaseInput(artifact.Id.ToString(), "web-ui", "Direct", [node.Id.ToString()], "notes")));
+
+        Assert.Empty(state.CreatedReleases);
+        Assert.Empty(store.ReceivedCalls());
+    }
+
+    [Fact]
     public async Task CreateRecordsResolvedRequesterInTheStoredRelease()
     {
         var artifact = Artifact("sales.sale.created");

@@ -33,7 +33,7 @@ public sealed class OperationAuditPipelineBehavior<TRequest, TResponse> : IPipel
 
         var actor = ResolveActor(request, http);
         if (string.IsNullOrWhiteSpace(actor))
-            return await next(cancellationToken);
+            throw new InvalidOperationException("An authenticated actor is required for an audited command.");
 
         var typeName = request.GetType().Name;
         var action = typeName.StartsWith("Create", StringComparison.Ordinal) ? "create"
@@ -52,7 +52,7 @@ public sealed class OperationAuditPipelineBehavior<TRequest, TResponse> : IPipel
             : "change";
         var resource = typeName.Replace("Command", string.Empty, StringComparison.Ordinal);
         var resourceId = Property(request, "Id", "ReviewId", "OrchestrationVersionId", "OrchestrationDefinitionId", "TeamId");
-        var version = Property(request, "Version", "VersionId");
+        var version = Property(request, "Version", "VersionId", "OrchestrationVersionId");
         var artifact = Property(request, "ArtifactId");
         var correlationId = Guid.NewGuid();
 
@@ -78,8 +78,10 @@ public sealed class OperationAuditPipelineBehavior<TRequest, TResponse> : IPipel
             response = await next(token);
             nextReturned = true;
             var createdId = response is string id ? id : null;
+            var resolvedVersion = version ?? (typeName is "CreateOrchestrationVersionCommand" or "UpdateOrchestrationVersionCommand"
+                ? createdId ?? resourceId : null);
             await _store.AppendAsync(new OperationAuditEvent(actor, action, resource, resourceId ?? createdId ?? "unknown",
-                resourceId, createdId ?? resourceId, version, artifact,
+                resourceId, createdId ?? resourceId, resolvedVersion, artifact,
                 response is false ? "failed" : "succeeded", correlationId, DateTime.UtcNow), token);
         }
     }

@@ -73,7 +73,8 @@ internal sealed class ControlPlaneOperationAuditFilter
                 ?.GetValue(value) as bool?;
             var resultArtifactId = value?.GetType().GetProperty("ArtifactId")?.GetValue(value)?.ToString();
             await store.AppendAsync(new OperationAuditEvent(actor, action, ResourceType(route),
-                resourceId ?? createdId ?? "unknown", resourceId, createdId ?? resourceId, versionId,
+                resourceId ?? createdId ?? "unknown", resourceId, createdId ?? resourceId,
+                versionId ?? (route.EndsWith("/versions", StringComparison.OrdinalIgnoreCase) ? createdId : null),
                 artifactId ?? resultArtifactId, status < 400 && succeeded != false ? "succeeded" : "failed",
                 correlationId, DateTime.UtcNow), cancellationToken);
         }

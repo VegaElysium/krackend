@@ -40,6 +40,18 @@ public sealed class ArtifactDeliveryApplicationServiceTests
     }
 
     [Fact]
+    public async Task UnattributedDirectPushIsRejectedBeforeDelivery()
+    {
+        var state = CreateState(DistributionMode.RuntimeFetchesFromDesign);
+        var store = Substitute.For<IOperationAuditStore>();
+        var service = CreateService(state, auditWriter: new ControlPlaneOperationAuditWriter(store));
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => service.Push(state.Target.Id.ToString()));
+
+        Assert.Empty(store.ReceivedCalls());
+    }
+
+    [Fact]
     public async Task PullPreservesOriginalReleaseActorAndTimestampAcrossReads()
     {
         var state = CreateState(DistributionMode.HybridSync);

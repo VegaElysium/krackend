@@ -34,6 +34,8 @@ public sealed class ReleaseApplicationService : IReleaseApplicationService
 
     public async Task<string> Create(CreateReleaseInput input, CancellationToken cancellationToken = default)
     {
+        ArgumentNullException.ThrowIfNull(input);
+        _auditWriter?.EnsureActor(input.RequestedBy);
         string releaseId = null;
         var coreReturned = false;
         try
