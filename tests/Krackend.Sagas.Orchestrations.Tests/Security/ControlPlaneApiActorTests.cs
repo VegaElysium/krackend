@@ -5,6 +5,7 @@ using System.Text.Encodings.Web;
 using System.Text.Json;
 using Krackend.Sagas.Orchestrations.ControlPlane.Api;
 using Krackend.Sagas.Orchestrations.ControlPlane.Auditing;
+using Krackend.Sagas.Orchestrations.Abstractions.Distribution;
 using CPDesign = Krackend.Sagas.Orchestrations.ControlPlane.Application.Design;
 using CPDistribution = Krackend.Sagas.Orchestrations.ControlPlane.Application.Distribution;
 using CPSecurity = Krackend.Sagas.Orchestrations.ControlPlane.Application.Security;
@@ -53,6 +54,81 @@ public sealed class ControlPlaneApiActorTests
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
         host.AssertNoEffects();
         Assert.Empty(store.ReceivedCalls());
+    }
+
+    [Fact]
+    public async Task FailedPushResultIsRecordedAsFailedWithItsArtifactId()
+    {
+        var store = Substitute.For<IOperationAuditStore>();
+        await using var host = await BuildHostAsync(
+            new ClaimsPrincipal(new ClaimsIdentity([new Claim("oid", "signed-in-user")], "test")), auditStore: store);
+        host.Delivery.Push(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(new RuntimeArtifactDeliveryResult { Succeeded = false, ArtifactId = "artifact-3" });
+
+        using var response = await SendAsync(host.App, "push");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var call = Assert.Single(store.ReceivedCalls().Where(x => x.GetMethodInfo().Name == nameof(IOperationAuditStore.AppendAsync)));
+        var auditEvent = Assert.IsType<OperationAuditEvent>(call.GetArguments()[0]);
+        Assert.Equal("failed", auditEvent.Result);
+        Assert.Equal("artifact-3", auditEvent.ArtifactId);
+        Assert.Equal("target", auditEvent.ResourceId);
+    }
+
+    [Theory]
+    [InlineData("team", "POST", "/security/teams", "Actor")]
+    [InlineData("team", "PUT", "/security/teams/team", "Actor")]
+    [InlineData("definition", "POST", "/design/orchestrations", "CreatedBy")]
+    [InlineData("definition", "PUT", "/design/orchestrations/definition", "UpdatedBy")]
+    [InlineData("version", "POST", "/design/orchestrations/definition/versions", "CreatedBy")]
+    [InlineData("version", "PUT", "/design/versions/version", "UpdatedBy")]
+    public async Task WriteCommandsReceiveTheAuthenticatedActor(string target, string method, string path, string actorProperty)
+    {
+        await using var host = await BuildHostAsync(
+            new ClaimsPrincipal(new ClaimsIdentity([new Claim("oid", "signed-in-user")], "test")));
+        using var client = host.App.GetTestClient();
+        var body = new
+        {
+            teamId = "team", key = "key", name = "name", displayName = "team", domainId = "domain",
+            ownerTeamId = "owner", orchestrationDefinitionId = "definition", id = "version",
+            version = "1.0", status = 0, versionLabel = "v1", checksum = "checksum",
+            description = "description", notes = "notes", tags = Array.Empty<string>(),
+            actor = "forged", createdBy = "forged", updatedBy = "forged"
+        };
+        using var request = new HttpRequestMessage(new HttpMethod(method), "/api/control" + path)
+        { Content = new StringContent(JsonSerializer.Serialize(body), Encoding.UTF8, "application/json") };
+
+        using var response = await client.SendAsync(request);
+
+        Assert.True(response.IsSuccessStatusCode, await response.Content.ReadAsStringAsync());
+        object service = target switch { "team" => host.Teams, "definition" => host.Definitions, _ => host.Versions };
+        var command = Assert.Single(service.ReceivedCalls()).GetArguments()[0]!;
+        Assert.Equal("signed-in-user", command.GetType().GetProperty(actorProperty)!.GetValue(command));
+    }
+
+    [Fact]
+    public async Task CreatedDefinitionAuditCarriesTheResultingResourceReference()
+    {
+        var store = Substitute.For<IOperationAuditStore>();
+        await using var host = await BuildHostAsync(
+            new ClaimsPrincipal(new ClaimsIdentity([new Claim("oid", "operator-17")], "test")), auditStore: store);
+        host.Definitions.Create(Arg.Any<CPDesign.CreateOrchestrationDefinitionCommand>(), Arg.Any<CancellationToken>())
+            .Returns("definition-17");
+        using var client = host.App.GetTestClient();
+        using var content = new StringContent(JsonSerializer.Serialize(new
+        {
+            key = "key", name = "name", domainId = "domain", ownerTeamId = "team", createdBy = "forged",
+            tags = Array.Empty<string>()
+        }), Encoding.UTF8, "application/json");
+
+        using var response = await client.PostAsync("/api/control/design/orchestrations", content);
+
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        var call = Assert.Single(store.ReceivedCalls().Where(x => x.GetMethodInfo().Name == nameof(IOperationAuditStore.AppendAsync)));
+        var auditEvent = Assert.IsType<OperationAuditEvent>(call.GetArguments()[0]);
+        Assert.Equal("definition-17", auditEvent.ResourceId);
+        Assert.Null(auditEvent.BeforeReference);
+        Assert.Equal("definition-17", auditEvent.AfterReference);
     }
 
     [Theory]

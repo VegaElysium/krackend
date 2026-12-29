@@ -21,6 +21,7 @@ public sealed class ArtifactDeliveryApplicationService : IArtifactDeliveryApplic
     private readonly IArtifactRepository _artifactRepository;
     private readonly IRuntimeNodeRepository _runtimeNodeRepository;
     private readonly IRuntimeAccessTokenProvider _accessTokenProvider;
+    private readonly Auditing.ControlPlaneOperationAuditWriter _auditWriter;
 
     public ArtifactDeliveryApplicationService(
         HttpClient httpClient,
@@ -28,7 +29,8 @@ public sealed class ArtifactDeliveryApplicationService : IArtifactDeliveryApplic
         IReleaseRepository releaseRepository,
         IArtifactRepository artifactRepository,
         IRuntimeNodeRepository runtimeNodeRepository,
-        IRuntimeAccessTokenProvider accessTokenProvider)
+        IRuntimeAccessTokenProvider accessTokenProvider,
+        Auditing.ControlPlaneOperationAuditWriter auditWriter = null)
     {
         _httpClient = httpClient ?? throw new ArgumentNullException(nameof(httpClient));
         _releaseTargetRepository = releaseTargetRepository ?? throw new ArgumentNullException(nameof(releaseTargetRepository));
@@ -36,12 +38,35 @@ public sealed class ArtifactDeliveryApplicationService : IArtifactDeliveryApplic
         _artifactRepository = artifactRepository ?? throw new ArgumentNullException(nameof(artifactRepository));
         _runtimeNodeRepository = runtimeNodeRepository ?? throw new ArgumentNullException(nameof(runtimeNodeRepository));
         _accessTokenProvider = accessTokenProvider ?? throw new ArgumentNullException(nameof(accessTokenProvider));
+        _auditWriter = auditWriter;
     }
 
     public async Task<RuntimeArtifactDeliveryResult> Push(
         string releaseTargetId,
         string initiatedBy = "distribution",
         CancellationToken cancellationToken = default)
+    {
+        RuntimeArtifactDeliveryResult result;
+        try
+        {
+            result = await PushCore(releaseTargetId, initiatedBy, cancellationToken);
+        }
+        catch
+        {
+            if (_auditWriter is not null)
+                await _auditWriter.RecordAsync(initiatedBy, "push", "ReleaseTarget", releaseTargetId,
+                    null, null, "failed", CancellationToken.None);
+            throw;
+        }
+
+        if (_auditWriter is not null)
+            await _auditWriter.RecordAsync(initiatedBy, "push", "ReleaseTarget", releaseTargetId,
+                null, result.ArtifactId, result.Succeeded ? "succeeded" : "failed", cancellationToken);
+        return result;
+    }
+
+    private async Task<RuntimeArtifactDeliveryResult> PushCore(
+        string releaseTargetId, string initiatedBy, CancellationToken cancellationToken)
     {
         var startedAtUtc = DateTime.UtcNow;
         var target = await _releaseTargetRepository.GetById(ParseId(releaseTargetId), cancellationToken);

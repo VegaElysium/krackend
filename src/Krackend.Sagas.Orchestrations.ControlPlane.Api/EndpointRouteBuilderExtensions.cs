@@ -86,17 +86,19 @@ public static class EndpointRouteBuilderExtensions
 
         manageGroup.MapPost("/security/teams", async (
             CPSecurity.UpsertTeamCommand command,
+            ClaimsPrincipal user,
             [FromServices] CPSecurity.ITeamApplicationService service,
             CancellationToken cancellationToken)
-            => ApiEndpointResults.Created(await service.Upsert(command, cancellationToken)));
+            => ApiEndpointResults.Created(await service.Upsert(command with { Actor = NormalizeActor(command.Actor, user) }, cancellationToken)));
 
         manageGroup.MapPut("/security/teams/{teamId}", async (
             string teamId,
             CPSecurity.UpsertTeamCommand command,
+            ClaimsPrincipal user,
             [FromServices] CPSecurity.ITeamApplicationService service,
             CancellationToken cancellationToken)
             => ApiEndpointResults.Created(await service.Upsert(
-                command with { TeamId = string.IsNullOrWhiteSpace(command.TeamId) ? teamId : command.TeamId },
+                command with { TeamId = string.IsNullOrWhiteSpace(command.TeamId) ? teamId : command.TeamId, Actor = NormalizeActor(command.Actor, user) },
                 cancellationToken)));
 
         manageGroup.MapPost("/security/teams/{teamId}/status", async (
@@ -226,17 +228,19 @@ public static class EndpointRouteBuilderExtensions
 
         writeGroup.MapPost("/design/orchestrations", async (
             CPDesign.CreateOrchestrationDefinitionCommand command,
+            ClaimsPrincipal user,
             [FromServices] CPDesign.IOrchestrationApplicationService service,
             CancellationToken cancellationToken)
-            => ApiEndpointResults.Created(await service.Create(command, cancellationToken)));
+            => ApiEndpointResults.Created(await service.Create(command with { CreatedBy = NormalizeActor(command.CreatedBy, user) }, cancellationToken)));
 
         writeGroup.MapPut("/design/orchestrations/{orchestrationId}", async (
             string orchestrationId,
             CPDesign.UpdateOrchestrationDefinitionCommand command,
+            ClaimsPrincipal user,
             [FromServices] CPDesign.IOrchestrationApplicationService service,
             CancellationToken cancellationToken)
             => ApiEndpointResults.Ok(await service.Update(
-                command with { Id = string.IsNullOrWhiteSpace(command.Id) ? orchestrationId : command.Id },
+                command with { Id = string.IsNullOrWhiteSpace(command.Id) ? orchestrationId : command.Id, UpdatedBy = NormalizeActor(command.UpdatedBy, user) },
                 cancellationToken)));
 
         writeGroup.MapPost("/design/orchestrations/{orchestrationId}/activate", async (
@@ -268,10 +272,11 @@ public static class EndpointRouteBuilderExtensions
         writeGroup.MapPost("/design/orchestrations/{orchestrationId}/versions", async (
             string orchestrationId,
             CPDesign.CreateOrchestrationVersionCommand command,
+            ClaimsPrincipal user,
             [FromServices] CPDesign.IOrchestrationVersionApplicationService service,
             CancellationToken cancellationToken)
             => ApiEndpointResults.Created(await service.Create(
-                command with { OrchestrationDefinitionId = string.IsNullOrWhiteSpace(command.OrchestrationDefinitionId) ? orchestrationId : command.OrchestrationDefinitionId },
+                command with { OrchestrationDefinitionId = string.IsNullOrWhiteSpace(command.OrchestrationDefinitionId) ? orchestrationId : command.OrchestrationDefinitionId, CreatedBy = NormalizeActor(command.CreatedBy, user) },
                 cancellationToken)));
 
         readGroup.MapGet("/design/versions/{versionId}", async (
@@ -283,10 +288,11 @@ public static class EndpointRouteBuilderExtensions
         writeGroup.MapPut("/design/versions/{versionId}", async (
             string versionId,
             CPDesign.UpdateOrchestrationVersionCommand command,
+            ClaimsPrincipal user,
             [FromServices] CPDesign.IOrchestrationVersionApplicationService service,
             CancellationToken cancellationToken)
             => ApiEndpointResults.Ok(await service.Update(
-                command with { Id = string.IsNullOrWhiteSpace(command.Id) ? versionId : command.Id },
+                command with { Id = string.IsNullOrWhiteSpace(command.Id) ? versionId : command.Id, UpdatedBy = NormalizeActor(command.UpdatedBy, user) },
                 cancellationToken)));
 
         MapVersionActions(group, options);

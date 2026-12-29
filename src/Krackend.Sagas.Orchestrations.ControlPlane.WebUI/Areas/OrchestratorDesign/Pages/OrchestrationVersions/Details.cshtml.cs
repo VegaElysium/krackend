@@ -130,7 +130,7 @@ public sealed class DetailsModel : PageModel
             return BadRequest("Maximum lifetime must be non-negative and idle duration must be positive.");
 
         await _versionService.Update(new UpdateOrchestrationVersionCommand(
-            versionId, current.VersionLabel, current.Description, current.Checksum, current.Notes, "web-ui")
+            versionId, current.VersionLabel, current.Description, current.Checksum, current.Notes, User.GetOrchestratorActor())
         {
             UpdateInstanceDurations = true,
             MaxInstanceDurationSeconds = maxInstanceDurationSeconds,

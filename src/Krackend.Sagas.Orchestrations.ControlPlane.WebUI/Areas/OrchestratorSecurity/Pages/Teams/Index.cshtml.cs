@@ -104,7 +104,7 @@ public sealed class IndexModel : PageModel
             Input.Key.Trim(),
             Input.DisplayName.Trim(),
             Input.Description?.Trim() ?? string.Empty,
-            "web-ui"), cancellationToken);
+            User.GetOrchestratorActor()), cancellationToken);
 
         return RedirectToPage();
     }

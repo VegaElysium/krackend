@@ -1,6 +1,8 @@
 using Krackend.Sagas.Orchestrations.Abstractions.Primitives;
 using Krackend.Sagas.Orchestrations.ControlPlane.Application;
 using Krackend.Sagas.Orchestrations.ControlPlane.Application.Distribution;
+using Krackend.Sagas.Orchestrations.ControlPlane.Application.Auditing;
+using Krackend.Sagas.Orchestrations.ControlPlane.Auditing;
 using Krackend.Sagas.Orchestrations.ControlPlane.Design.Storage;
 using Krackend.Sagas.Orchestrations.ControlPlane.Distribution.Core;
 using Krackend.Sagas.Orchestrations.ControlPlane.Distribution.Enums;
@@ -11,6 +13,25 @@ namespace Krackend.Sagas.Orchestrations.Tests.Distribution;
 
 public sealed class ReleaseApplicationServiceTests
 {
+    [Fact]
+    public async Task DirectReleaseRecordsAuthenticatedCallerAndArtifact()
+    {
+        var artifact = Artifact("sales.sale.created");
+        var node = RuntimeNode(DistributionMode.DesignPublishesToRuntime);
+        var state = CreateState(artifact, node);
+        var store = Substitute.For<IOperationAuditStore>();
+
+        var releaseId = await state.CreateService(new ControlPlaneOperationAuditWriter(store)).Create(
+            new CreateReleaseInput(artifact.Id.ToString(), "signed-in-user", "Direct", [node.Id.ToString()], "notes"));
+
+        var call = Assert.Single(store.ReceivedCalls());
+        var auditEvent = Assert.IsType<OperationAuditEvent>(call.GetArguments()[0]);
+        Assert.Equal("signed-in-user", auditEvent.Actor);
+        Assert.Equal("release", auditEvent.Action);
+        Assert.Equal(releaseId, auditEvent.ResourceId);
+        Assert.Equal(artifact.Id.ToString(), auditEvent.ArtifactId);
+    }
+
     [Fact]
     public async Task CreateRecordsResolvedRequesterInTheStoredRelease()
     {
@@ -383,7 +404,7 @@ public sealed class ReleaseApplicationServiceTests
 
         public Dictionary<Id, IReadOnlyCollection<ReleasePlanTarget>> StoredPlanTargets { get; } = new();
 
-        public ReleaseApplicationService CreateService()
+        public ReleaseApplicationService CreateService(ControlPlaneOperationAuditWriter auditWriter = null)
         {
             var releaseRepository = Substitute.For<IReleaseRepository>();
             var releaseTargetRepository = Substitute.For<IReleaseTargetRepository>();
@@ -440,7 +461,8 @@ public sealed class ReleaseApplicationServiceTests
                 releaseTargetRepository,
                 artifactRepository,
                 runtimeNodeRepository,
-                policyRepository);
+                policyRepository,
+                auditWriter);
         }
     }
 }

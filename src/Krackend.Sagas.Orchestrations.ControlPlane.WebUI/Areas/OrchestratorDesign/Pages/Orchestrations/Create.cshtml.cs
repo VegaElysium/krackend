@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 using Krackend.Sagas.Orchestrations.ControlPlane.Application.Design;
 using Krackend.Sagas.Orchestrations.ControlPlane.Application.Security;
+using Krackend.Sagas.Orchestrations.WebUI.Shell.Authentication;
 using DesignPagedSettings = Krackend.Sagas.Orchestrations.ControlPlane.Application.Design.ApplicationPagedSettings;
 using SecurityPagedSettings = Krackend.Sagas.Orchestrations.ControlPlane.Application.Security.ApplicationPagedSettings;
 
@@ -64,7 +65,7 @@ public sealed class CreateModel : PageModel
                     Input.Description?.Trim() ?? string.Empty,
                     Input.OwnerTeamId.Trim(),
                     ParseTags(Input.Tags),
-                    Input.CreatedBy.Trim()),
+                    User.GetOrchestratorActor()),
                 cancellationToken);
 
             return RedirectToPage("/Orchestrations/Details", new { area = "OrchestratorDesign", orchestrationId });

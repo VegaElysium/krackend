@@ -2,6 +2,8 @@ using System.Security.Claims;
 using Krackend.Sagas.Orchestrations.ControlPlane.Auditing;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Filters;
+using Microsoft.AspNetCore.Mvc.Infrastructure;
+using Microsoft.AspNetCore.Mvc.RazorPages;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Krackend.Sagas.Orchestrations.ControlPlane.WebUI.Auditing;
@@ -40,6 +42,7 @@ public sealed class ControlPlanePageAuditFilter : IAsyncPageFilter
             context.Result = new Microsoft.AspNetCore.Mvc.StatusCodeResult(403);
             return;
         }
+        context.HttpContext.Items["Krackend.ControlPlane.OperationAuditBoundary"] = true;
 
         context.ActionDescriptor.RouteValues.TryGetValue("page", out var page);
         page ??= "unknown";
@@ -74,11 +77,17 @@ public sealed class ControlPlanePageAuditFilter : IAsyncPageFilter
             throw;
         }
 
-        var redirect = executed.Result is RedirectResult or RedirectToPageResult or RedirectToActionResult or LocalRedirectResult;
-        await Append(executed.Exception is null && (redirect || context.ModelState.IsValid) ? "succeeded" : "failed");
+        var status = (executed.Result as IStatusCodeActionResult)?.StatusCode;
+        var jsonValue = (executed.Result as JsonResult)?.Value;
+        var jsonSucceeded = (jsonValue?.GetType().GetProperty("success") ?? jsonValue?.GetType().GetProperty("succeeded"))
+            ?.GetValue(jsonValue) as bool?;
+        var failed = executed.Exception is not null || executed.Result is PageResult ||
+            status >= 400 || jsonSucceeded == false;
+        await Append(failed ? "failed" : "succeeded");
 
         Task Append(string result) => store.AppendAsync(new OperationAuditEvent(
-            actor, action, area + page, resourceId, versionId, versionId, null, result,
+            actor, action, area + page, resourceId, resourceId == "unknown" ? null : resourceId,
+            result == "succeeded" ? resourceId : null, versionId, null, result,
             correlationId, DateTime.UtcNow), CancellationToken.None);
     }
 }

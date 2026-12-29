@@ -135,7 +135,7 @@ public sealed class IndexModel : PageModel
                     NewOrchestration.Description?.Trim() ?? string.Empty,
                     NewOrchestration.OwnerTeamId.Trim(),
                     ParseTags(NewOrchestration.Tags),
-                    NewOrchestration.UpdatedBy.Trim()),
+                    User.GetOrchestratorActor()),
                 cancellationToken);
 
             return RedirectToPage("/Orchestrations/Index", new { area = "OrchestratorDesign" });
@@ -149,7 +149,7 @@ public sealed class IndexModel : PageModel
                 NewOrchestration.Description?.Trim() ?? string.Empty,
                 NewOrchestration.OwnerTeamId.Trim(),
                 ParseTags(NewOrchestration.Tags),
-                NewOrchestration.CreatedBy.Trim()),
+                User.GetOrchestratorActor()),
             cancellationToken);
 
         return RedirectToPage("/Orchestrations/Index", new { area = "OrchestratorDesign" });

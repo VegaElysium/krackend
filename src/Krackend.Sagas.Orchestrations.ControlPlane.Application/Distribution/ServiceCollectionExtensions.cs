@@ -2,6 +2,7 @@ using Krackend.Sagas.Orchestrations.Abstractions.Distribution.Security;
 using Microsoft.Extensions.Caching.Distributed;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.DependencyInjection;
+using Krackend.Sagas.Orchestrations.ControlPlane.Application.Auditing;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Krackend.Sagas.Orchestrations.Contracts.Events;
 
@@ -11,6 +12,8 @@ public static class ServiceCollectionExtensions
 {
     public static IServiceCollection AddOrchestratorDistributionApplication(this IServiceCollection services)
     {
+        services.AddHttpContextAccessor();
+        services.AddScoped<ControlPlaneOperationAuditWriter>();
         services.AddOptions<ArtifactDeliveryEndpointOptions>()
             .BindConfiguration(ArtifactDeliveryEndpointOptions.ConfigurationSectionName);
         services.AddScoped<IDistributionEnvironmentApplicationService, DistributionEnvironmentApplicationService>();

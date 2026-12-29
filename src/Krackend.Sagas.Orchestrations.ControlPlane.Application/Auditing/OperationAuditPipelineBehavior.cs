@@ -1,0 +1,96 @@
+using System.Security.Claims;
+using Krackend.Sagas.Orchestrations.ControlPlane.Auditing;
+using Microsoft.AspNetCore.Http;
+using Pelican.Mediator;
+
+namespace Krackend.Sagas.Orchestrations.ControlPlane.Application.Auditing;
+
+/// <summary>Audits attributed design and security commands invoked outside the standard HTTP boundaries.</summary>
+public sealed class OperationAuditPipelineBehavior<TRequest, TResponse> : IPipelineBehavior<TRequest, TResponse>
+    where TRequest : IRequest<TResponse>
+{
+    private readonly IOperationAuditStore _store;
+    private readonly IHttpContextAccessor _httpContextAccessor;
+
+    /// <summary>Initializes the command audit behavior.</summary>
+    public OperationAuditPipelineBehavior(IOperationAuditStore store = null, IHttpContextAccessor httpContextAccessor = null)
+    {
+        _store = store;
+        _httpContextAccessor = httpContextAccessor;
+    }
+
+    /// <inheritdoc />
+    public async Task<TResponse> Handle(TRequest request, Handler<TResponse> next, CancellationToken cancellationToken)
+    {
+        var http = _httpContextAccessor?.HttpContext;
+        if (_store is null || http?.Items.ContainsKey("Krackend.ControlPlane.OperationAuditBoundary") == true ||
+            !request.GetType().Name.EndsWith("Command", StringComparison.Ordinal))
+            return await next(cancellationToken);
+
+        var actor = ResolveActor(request, http);
+        if (string.IsNullOrWhiteSpace(actor))
+            return await next(cancellationToken);
+
+        var typeName = request.GetType().Name;
+        var action = typeName.StartsWith("Create", StringComparison.Ordinal) ? "create"
+            : typeName.StartsWith("Update", StringComparison.Ordinal) ? "edit"
+            : typeName.StartsWith("Approve", StringComparison.Ordinal) ? "approve"
+            : typeName.StartsWith("Reject", StringComparison.Ordinal) ? "reject"
+            : typeName.StartsWith("Abort", StringComparison.Ordinal) ? "abort"
+            : typeName.StartsWith("Deploy", StringComparison.Ordinal) ? "deploy"
+            : typeName.StartsWith("Deprecate", StringComparison.Ordinal) ? "disable"
+            : typeName.StartsWith("Archive", StringComparison.Ordinal) ? "retire"
+            : typeName.StartsWith("Request", StringComparison.Ordinal) ? "submit"
+            : typeName.StartsWith("Apply", StringComparison.Ordinal) ? "apply"
+            : typeName.StartsWith("Abandon", StringComparison.Ordinal) ? "abort"
+            : typeName.StartsWith("Activate", StringComparison.Ordinal) ? "activate"
+            : typeName.StartsWith("Deactivate", StringComparison.Ordinal) ? "disable"
+            : "change";
+        var resource = typeName.Replace("Command", string.Empty, StringComparison.Ordinal);
+        var resourceId = Property(request, "Id", "ReviewId", "OrchestrationVersionId", "OrchestrationDefinitionId", "TeamId");
+        var version = Property(request, "Version", "VersionId");
+        var artifact = Property(request, "ArtifactId");
+        var correlationId = Guid.NewGuid();
+
+        TResponse response;
+        try
+        {
+            response = await next(cancellationToken);
+        }
+        catch
+        {
+            await _store.AppendAsync(new OperationAuditEvent(actor, action, resource, resourceId ?? "unknown",
+                resourceId, null, version, artifact, "failed", correlationId, DateTime.UtcNow), CancellationToken.None);
+            throw;
+        }
+
+        var createdId = response is string id ? id : null;
+        await _store.AppendAsync(new OperationAuditEvent(actor, action, resource, resourceId ?? createdId ?? "unknown",
+            resourceId, createdId ?? resourceId, version, artifact,
+            response is false ? "failed" : "succeeded", correlationId, DateTime.UtcNow),
+            cancellationToken);
+        return response;
+    }
+
+    private static string ResolveActor(TRequest request, HttpContext http)
+    {
+        var identity = http?.User.Identities.FirstOrDefault(value => value.IsAuthenticated);
+        var actor = identity is not null
+            ? identity.FindFirst("oid")?.Value ?? identity.FindFirst(ClaimTypes.NameIdentifier)?.Value
+                ?? identity.FindFirst("sub")?.Value ?? identity.Name
+            : http is null ? Property(request, "Actor", "CreatedBy", "UpdatedBy", "RequestedBy", "ApprovedBy",
+                "RejectedBy", "AbortedBy", "AppliedBy") : null;
+        return string.IsNullOrWhiteSpace(actor) || actor.Length > 128 || actor.Any(char.IsControl) ||
+            actor is "web-ui" or "api" ? null : actor;
+    }
+
+    private static string Property(TRequest request, params string[] names)
+    {
+        foreach (var name in names)
+        {
+            var value = request.GetType().GetProperty(name)?.GetValue(request)?.ToString();
+            if (!string.IsNullOrWhiteSpace(value)) return value;
+        }
+        return null;
+    }
+}

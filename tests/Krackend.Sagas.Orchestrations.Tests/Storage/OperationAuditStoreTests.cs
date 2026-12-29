@@ -58,6 +58,6 @@ public sealed class OperationAuditStoreTests
     }
 
     private static OperationAuditEvent CreateEvent(string action)
-        => new("operator-42", action, "OrchestrationVersion", "version-1", "draft", "review", null,
+        => new("operator-42", action, "OrchestrationVersion", "version-1", "draft", "review", "version-1", null,
             "succeeded", Guid.NewGuid(), DateTime.UtcNow);
 }

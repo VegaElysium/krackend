@@ -22,11 +22,14 @@ internal sealed class ControlPlaneOperationAuditFilter
             return Results.StatusCode(StatusCodes.Status403Forbidden);
 
         var actor = EndpointRouteBuilderExtensions.NormalizeActor((string)null, http.User);
+        http.Items["Krackend.ControlPlane.OperationAuditBoundary"] = true;
         var route = (http.GetEndpoint() as RouteEndpoint)?.RoutePattern.RawText ?? http.Request.Path.Value ?? string.Empty;
         var action = Action(route, http.Request.Method);
         var resourceId = http.Request.RouteValues
             .FirstOrDefault(item => item.Key.EndsWith("Id", StringComparison.OrdinalIgnoreCase)).Value?.ToString();
         var versionId = http.Request.RouteValues.TryGetValue("versionId", out var version) ? version?.ToString() : null;
+        versionId ??= context.Arguments.Select(argument => argument?.GetType().GetProperty("Version")?.GetValue(argument)?.ToString())
+            .FirstOrDefault(value => !string.IsNullOrWhiteSpace(value));
         var artifactId = context.Arguments.Select(argument => argument?.GetType().GetProperty("ArtifactId")?.GetValue(argument)?.ToString())
             .FirstOrDefault(value => !string.IsNullOrWhiteSpace(value));
         var correlationId = Guid.NewGuid();
@@ -40,7 +43,7 @@ internal sealed class ControlPlaneOperationAuditFilter
         catch
         {
             await store.AppendAsync(new OperationAuditEvent(actor, action, ResourceType(route),
-                resourceId ?? "unknown", versionId, null, artifactId, "failed", correlationId, DateTime.UtcNow),
+                resourceId ?? "unknown", resourceId, null, versionId, artifactId, "failed", correlationId, DateTime.UtcNow),
                 CancellationToken.None);
             throw;
         }
@@ -48,10 +51,12 @@ internal sealed class ControlPlaneOperationAuditFilter
         var status = (result as IStatusCodeHttpResult)?.StatusCode ?? StatusCodes.Status200OK;
         var value = (result as IValueHttpResult)?.Value;
         var createdId = value?.GetType().GetProperty("id")?.GetValue(value)?.ToString();
-        var succeeded = value?.GetType().GetProperty("succeeded")?.GetValue(value) as bool?;
+        var succeeded = (value?.GetType().GetProperty("succeeded") ?? value?.GetType().GetProperty("Succeeded"))
+            ?.GetValue(value) as bool?;
+        var resultArtifactId = value?.GetType().GetProperty("ArtifactId")?.GetValue(value)?.ToString();
         await store.AppendAsync(new OperationAuditEvent(actor, action, ResourceType(route),
-            resourceId ?? createdId ?? "unknown", versionId, createdId ?? versionId,
-            artifactId, status < 400 && succeeded != false ? "succeeded" : "failed",
+            resourceId ?? createdId ?? "unknown", resourceId, createdId ?? resourceId, versionId,
+            artifactId ?? resultArtifactId, status < 400 && succeeded != false ? "succeeded" : "failed",
             correlationId, DateTime.UtcNow), http.RequestAborted);
         return result;
     }

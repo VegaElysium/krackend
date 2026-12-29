@@ -39,6 +39,20 @@ public sealed class ControlPlaneStatusHttpTests
         Assert.NotEqual(Guid.Empty, auditEvent.CorrelationId);
     }
 
+    [Fact]
+    public async Task UnavailableStatusPostRecordsFailure()
+    {
+        var store = Substitute.For<IOperationAuditStore>();
+        await using var host = await BuildHost("deactivate", unsupported: true, auditStore: store);
+
+        using var response = await Post(host.App, "deactivate", "mixed");
+
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
+        var call = Assert.Single(store.ReceivedCalls().Where(x => x.GetMethodInfo().Name == nameof(IOperationAuditStore.AppendAsync)));
+        var auditEvent = Assert.IsType<OperationAuditEvent>(call.GetArguments()[0]);
+        Assert.Equal("failed", auditEvent.Result);
+    }
+
     [Theory]
     [InlineData("team")]
     [InlineData("activate")]

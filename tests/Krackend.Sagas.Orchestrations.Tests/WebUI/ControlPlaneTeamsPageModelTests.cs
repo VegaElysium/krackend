@@ -51,6 +51,29 @@ public sealed class ControlPlaneTeamsPageModelTests
     }
 
     [Fact]
+    public async Task TeamUpsertUsesAuthenticatedActor()
+    {
+        var service = new FakeTeamApplicationService();
+        var page = new TeamsIndexModel(service)
+        {
+            PageContext = new Microsoft.AspNetCore.Mvc.RazorPages.PageContext
+            {
+                HttpContext = new Microsoft.AspNetCore.Http.DefaultHttpContext
+                {
+                    User = new System.Security.Claims.ClaimsPrincipal(new System.Security.Claims.ClaimsIdentity(
+                        [new System.Security.Claims.Claim("oid", "operator-23")], "host"))
+                }
+            }
+        };
+        page.Input.Key = "team";
+        page.Input.DisplayName = "Team";
+
+        Assert.IsType<RedirectToPageResult>(await page.OnPostUpsertAsync());
+
+        Assert.Equal("operator-23", service.LastUpsert.Actor);
+    }
+
+    [Fact]
     public async Task UpsertIgnoresMemberAndCreateIdValidationState()
     {
         var service = new FakeTeamApplicationService();

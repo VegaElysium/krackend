@@ -186,7 +186,7 @@ public sealed class DetailsModel : PageModel
             request.Description?.Trim() ?? string.Empty,
             current.Checksum,
             request.Notes?.Trim() ?? string.Empty,
-            "web-ui")
+            User.GetOrchestratorActor())
         {
             UpdateInstanceDurations = true,
             MaxInstanceDurationSeconds = request.MaxInstanceDurationSeconds,
@@ -249,11 +249,6 @@ public sealed class DetailsModel : PageModel
                 return Page();
             }
 
-            if (string.IsNullOrWhiteSpace(NewVersion.CreatedBy))
-            {
-                NewVersion.CreatedBy = "web-ui";
-            }
-
             var versionId = await _versionService.Create(
                 new CreateOrchestrationVersionCommand(
                     orchestrationId,
@@ -263,7 +258,7 @@ public sealed class DetailsModel : PageModel
                     string.Empty,
                     string.Empty,
                     string.Empty,
-                    NewVersion.CreatedBy),
+                    User.GetOrchestratorActor()),
                 cancellationToken);
 
             return RedirectToPage("/OrchestrationVersions/Details", new { area = "OrchestratorDesign", orchestrationId, versionId });
@@ -368,7 +363,7 @@ public sealed class DetailsModel : PageModel
         try
         {
             var packageJson = await ReadPackageAsync(importPackage, cancellationToken);
-            var versionId = await _packageService.ImportAsync(orchestrationId, packageJson, "web-ui", cancellationToken);
+            var versionId = await _packageService.ImportAsync(orchestrationId, packageJson, User.GetOrchestratorActor(), cancellationToken);
             return RedirectToPage("/OrchestrationVersions/Details", new { area = "OrchestratorDesign", orchestrationId, versionId });
         }
         catch (Exception ex)

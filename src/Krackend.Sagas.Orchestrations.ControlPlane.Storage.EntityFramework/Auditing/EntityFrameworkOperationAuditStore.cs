@@ -104,8 +104,9 @@ public sealed class EntityFrameworkOperationAuditStore : IOperationAuditStore
             throw new ArgumentException("An authenticated audit actor is required.", nameof(value));
         if (string.IsNullOrWhiteSpace(value.Action) || value.Action.Length > 64 ||
             string.IsNullOrWhiteSpace(value.ResourceType) || value.ResourceType.Length > 128 ||
-            value.ResourceId?.Length > 256 || value.BeforeVersion?.Length > 128 ||
-            value.AfterVersion?.Length > 128 || value.ArtifactId?.Length > 128 ||
+            value.ResourceId?.Length > 256 || value.BeforeReference?.Length > 256 ||
+            value.AfterReference?.Length > 256 || value.VersionId?.Length > 128 ||
+            value.ArtifactId?.Length > 128 ||
             string.IsNullOrWhiteSpace(value.Result) || value.Result.Length > 64 ||
             value.CorrelationId == Guid.Empty || value.OccurredOnUtc.Kind != DateTimeKind.Utc)
             throw new ArgumentException("The operation audit event is invalid.", nameof(value));

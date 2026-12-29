@@ -3,6 +3,7 @@ using Krackend.Sagas.Orchestrations.ControlPlane.Design.Storage;
 using Krackend.Sagas.Orchestrations.ControlPlane.Distribution.Core;
 using Krackend.Sagas.Orchestrations.ControlPlane.Distribution.Enums;
 using Krackend.Sagas.Orchestrations.ControlPlane.Distribution.Storage;
+using Krackend.Sagas.Orchestrations.ControlPlane.Application.Auditing;
 
 namespace Krackend.Sagas.Orchestrations.ControlPlane.Application.Distribution;
 
@@ -13,22 +14,46 @@ public sealed class ReleaseApplicationService : IReleaseApplicationService
     private readonly IArtifactRepository _artifactRepository;
     private readonly IRuntimeNodeRepository _runtimeNodeRepository;
     private readonly IOrchestrationNodePolicyRepository _policyRepository;
+    private readonly ControlPlaneOperationAuditWriter _auditWriter;
 
     public ReleaseApplicationService(
         IReleaseRepository repository,
         IReleaseTargetRepository assignmentRepository,
         IArtifactRepository artifactRepository,
         IRuntimeNodeRepository runtimeNodeRepository,
-        IOrchestrationNodePolicyRepository policyRepository)
+        IOrchestrationNodePolicyRepository policyRepository,
+        ControlPlaneOperationAuditWriter auditWriter = null)
     {
         _repository = repository;
         _assignmentRepository = assignmentRepository;
         _artifactRepository = artifactRepository;
         _runtimeNodeRepository = runtimeNodeRepository;
         _policyRepository = policyRepository;
+        _auditWriter = auditWriter;
     }
 
     public async Task<string> Create(CreateReleaseInput input, CancellationToken cancellationToken = default)
+    {
+        string releaseId;
+        try
+        {
+            releaseId = await CreateCore(input, cancellationToken);
+        }
+        catch
+        {
+            if (_auditWriter is not null && input is not null)
+                await _auditWriter.RecordAsync(input.RequestedBy, "release", "Release", "unknown", null,
+                    input.ArtifactId, "failed", CancellationToken.None);
+            throw;
+        }
+
+        if (_auditWriter is not null)
+            await _auditWriter.RecordAsync(input.RequestedBy, "release", "Release", releaseId, null,
+                input.ArtifactId, "succeeded", cancellationToken);
+        return releaseId;
+    }
+
+    private async Task<string> CreateCore(CreateReleaseInput input, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(input);
 

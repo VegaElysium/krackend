@@ -21,6 +21,31 @@ namespace Krackend.Sagas.Orchestrations.Tests.WebUI;
 
 public sealed class ControlPlaneOrchestrationsPageModelTests
 {
+    [Fact]
+    public async Task CreatePageIgnoresSubmittedActorWhenAuthenticated()
+    {
+        var fixture = new Fixture();
+        var page = fixture.CreateCreatePage();
+        page.PageContext = new PageContext
+        {
+            HttpContext = new DefaultHttpContext
+            {
+                User = new System.Security.Claims.ClaimsPrincipal(new System.Security.Claims.ClaimsIdentity(
+                    [new System.Security.Claims.Claim("oid", "operator-17")], "host"))
+            }
+        };
+        page.Input = new CreateOrchestrationPageModel.CreateOrchestrationInput
+        {
+            Key = "key", Name = "name", DomainId = "domain", OwnerTeamId = "team", CreatedBy = "forged"
+        };
+
+        Assert.IsType<RedirectToPageResult>(await page.OnPostAsync());
+
+        await fixture.OrchestrationService.Received(1).Create(
+            Arg.Is<CreateOrchestrationDefinitionCommand>(command => command.CreatedBy == "operator-17"),
+            Arg.Any<CancellationToken>());
+    }
+
     [Theory]
     [InlineData("RequestDeployment")]
     [InlineData("RequestDeprecation")]

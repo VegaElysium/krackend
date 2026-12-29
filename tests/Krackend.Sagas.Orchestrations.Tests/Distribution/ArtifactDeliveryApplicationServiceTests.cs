@@ -4,6 +4,9 @@ using Krackend.Sagas.Orchestrations.Abstractions.Distribution;
 using Krackend.Sagas.Orchestrations.Abstractions.Distribution.Security;
 using Krackend.Sagas.Orchestrations.Abstractions.Primitives;
 using Krackend.Sagas.Orchestrations.ControlPlane.Application.Distribution;
+using Krackend.Sagas.Orchestrations.ControlPlane.Application.Auditing;
+using Krackend.Sagas.Orchestrations.ControlPlane.Auditing;
+using NSubstitute;
 using Krackend.Sagas.Orchestrations.ControlPlane.Design.Storage;
 using Krackend.Sagas.Orchestrations.ControlPlane.Distribution.Core;
 using Krackend.Sagas.Orchestrations.ControlPlane.Distribution.Enums;
@@ -14,6 +17,24 @@ namespace Krackend.Sagas.Orchestrations.Tests.Distribution;
 
 public sealed class ArtifactDeliveryApplicationServiceTests
 {
+    [Fact]
+    public async Task DirectPushRecordsTheResultAndArtifact()
+    {
+        var state = CreateState(DistributionMode.RuntimeFetchesFromDesign);
+        var store = Substitute.For<IOperationAuditStore>();
+        var service = CreateService(state, auditWriter: new ControlPlaneOperationAuditWriter(store));
+
+        var result = await service.Push(state.Target.Id.ToString(), "operator-7");
+
+        var call = Assert.Single(store.ReceivedCalls());
+        var auditEvent = Assert.IsType<OperationAuditEvent>(call.GetArguments()[0]);
+        Assert.Equal("operator-7", auditEvent.Actor);
+        Assert.Equal("push", auditEvent.Action);
+        Assert.Equal(state.Target.Id.ToString(), auditEvent.ResourceId);
+        Assert.Equal(result.ArtifactId, auditEvent.ArtifactId);
+        Assert.Equal(result.Succeeded ? "succeeded" : "failed", auditEvent.Result);
+    }
+
     [Fact]
     public async Task PullPreservesOriginalReleaseActorAndTimestampAcrossReads()
     {
@@ -572,7 +593,8 @@ public sealed class ArtifactDeliveryApplicationServiceTests
 
     private static ArtifactDeliveryApplicationService CreateService(
         DeliveryState state,
-        RecordingHttpMessageHandler? handler = null)
+        RecordingHttpMessageHandler? handler = null,
+        ControlPlaneOperationAuditWriter? auditWriter = null)
     {
         handler ??= new RecordingHttpMessageHandler(_ => RecordingHttpMessageHandler.Json(JsonSerializer.Serialize(new RuntimeArtifactDeploymentResult
         {
@@ -587,7 +609,8 @@ public sealed class ArtifactDeliveryApplicationServiceTests
             state.Releases,
             state.Artifacts,
             state.RuntimeNodes,
-            new RecordingRuntimeAccessTokenProvider());
+            new RecordingRuntimeAccessTokenProvider(),
+            auditWriter);
     }
 
     private static DeliveryState CreateState(DistributionMode mode)

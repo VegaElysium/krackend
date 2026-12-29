@@ -1,4 +1,6 @@
 using Microsoft.Extensions.DependencyInjection;
+using Krackend.Sagas.Orchestrations.ControlPlane.Application.Auditing;
+using Pelican.Mediator;
 using DesignApplicationServices = Krackend.Sagas.Orchestrations.ControlPlane.Application.Design.ServiceCollectionExtensions;
 using DistributionApplicationServices = Krackend.Sagas.Orchestrations.ControlPlane.Application.Distribution.ServiceCollectionExtensions;
 using SecurityApplicationServices = Krackend.Sagas.Orchestrations.ControlPlane.Application.Security.ServiceCollectionExtensions;
@@ -20,6 +22,8 @@ public static class ServiceCollectionExtensions
         DesignApplicationServices.AddOrchestratorDesignApplication(services);
         DistributionApplicationServices.AddOrchestratorDistributionApplication(services);
         SecurityApplicationServices.AddOrchestratorSecurityApplication(services);
+        services.AddHttpContextAccessor();
+        services.AddTransient(typeof(IPipelineBehavior<,>), typeof(OperationAuditPipelineBehavior<,>));
         return services;
     }
 }
