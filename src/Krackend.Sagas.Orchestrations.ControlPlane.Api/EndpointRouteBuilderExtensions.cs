@@ -405,14 +405,18 @@ public static class EndpointRouteBuilderExtensions
         executeGroup.MapPost("/distribution/environments", async (CPDistribution.UpsertDistributionEnvironmentInput input, [FromServices] CPDistribution.IDistributionEnvironmentApplicationService service, CancellationToken cancellationToken)
             => ApiEndpointResults.Created(await service.Upsert(input, cancellationToken)));
         executeGroup.MapPut("/distribution/environments/{environmentId}", async (string environmentId, CPDistribution.UpsertDistributionEnvironmentInput input, [FromServices] CPDistribution.IDistributionEnvironmentApplicationService service, CancellationToken cancellationToken)
-            => ApiEndpointResults.Created(await service.Upsert(input with { EnvironmentId = string.IsNullOrWhiteSpace(input.EnvironmentId) ? environmentId : input.EnvironmentId }, cancellationToken)));
+            => !Ulid.TryParse(environmentId, out _)
+                ? ApiEndpointResults.BadRequest("A valid environment ID is required.")
+                : ApiEndpointResults.Created(await service.Upsert(input with { EnvironmentId = environmentId }, cancellationToken)));
 
         nodeReadGroup.MapGet("/distribution/runtime-nodes", async ([FromServices] CPDistribution.IRuntimeNodeApplicationService service, int pageNumber, int pageSize, CancellationToken cancellationToken)
             => Results.Ok(await service.GetAll(DistributionPaged(options, pageNumber, pageSize), cancellationToken)));
         nodeWriteGroup.MapPost("/distribution/runtime-nodes", async (CPDistribution.UpsertRuntimeNodeInput input, [FromServices] CPDistribution.IRuntimeNodeApplicationService service, CancellationToken cancellationToken)
             => ApiEndpointResults.Created(await service.Upsert(input, cancellationToken)));
         nodeWriteGroup.MapPut("/distribution/runtime-nodes/{runtimeNodeId}", async (string runtimeNodeId, CPDistribution.UpsertRuntimeNodeInput input, [FromServices] CPDistribution.IRuntimeNodeApplicationService service, CancellationToken cancellationToken)
-            => ApiEndpointResults.Created(await service.Upsert(input with { RuntimeNodeId = string.IsNullOrWhiteSpace(input.RuntimeNodeId) ? runtimeNodeId : input.RuntimeNodeId }, cancellationToken)));
+            => !Ulid.TryParse(runtimeNodeId, out _)
+                ? ApiEndpointResults.BadRequest("A valid runtime node ID is required.")
+                : ApiEndpointResults.Created(await service.Upsert(input with { RuntimeNodeId = runtimeNodeId }, cancellationToken)));
         nodeWriteGroup.MapPost("/distribution/runtime-nodes/{runtimeNodeId}/status", async (string runtimeNodeId, [FromBody] RuntimeNodeStatusRequest request, [FromServices] CPDistribution.IRuntimeNodeApplicationService service, CancellationToken cancellationToken)
             =>
             {
