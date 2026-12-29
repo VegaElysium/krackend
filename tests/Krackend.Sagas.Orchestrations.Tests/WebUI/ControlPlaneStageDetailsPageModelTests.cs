@@ -24,6 +24,48 @@ using System.Text.Json;
 
 public sealed class ControlPlaneStageDetailsPageModelTests
 {
+    /// <summary>Checks that retry defaults remain visible beside both rendered task policy fields.</summary>
+    [Fact]
+    public async Task StageDetailsRendersRetryStrategyAndDelayDefaults()
+    {
+        var fixture = new Fixture();
+        fixture.StageService.GetById(Arg.Any<GetStageDefinitionByIdQuery>(), Arg.Any<CancellationToken>())
+            .Returns(StageModel("stage-1", "inventory-reservation"));
+        fixture.VersionService.GetById(Arg.Any<GetOrchestrationVersionByIdQuery>(), Arg.Any<CancellationToken>())
+            .Returns(VersionModel("version-1", OrchestrationVersionStatus.Draft));
+        fixture.TaskService.GetAll(Arg.Any<GetTaskDefinitionsQuery>(), Arg.Any<CancellationToken>()).Returns([]);
+        fixture.ParallelGroupService.GetAll(Arg.Any<GetParallelGroupDefinitionsQuery>(), Arg.Any<CancellationToken>()).Returns([]);
+
+        var builder = WebApplication.CreateBuilder();
+        builder.WebHost.UseTestServer();
+        builder.Services.AddOrchestratorDesignWebUI();
+        builder.Services.AddSingleton(fixture.StageService);
+        builder.Services.AddSingleton(fixture.TaskService);
+        builder.Services.AddSingleton(fixture.ParallelGroupService);
+        builder.Services.AddSingleton(fixture.VersionService);
+        builder.Services.AddSingleton(fixture.SchemaContextService);
+        builder.Services.AddSingleton(fixture.SchemaContractCatalog);
+        await using var app = builder.Build();
+        app.MapRazorPages();
+        await app.StartAsync();
+
+        using var client = app.GetTestClient();
+        var html = await client.GetStringAsync("/admin/design/orchestrations/orch-1/versions/version-1/stages/stage-1");
+        foreach (var field in new[] { "RetryStrategyType", "CompensationRetryStrategyType" })
+        {
+            var offset = html.IndexOf($"name=\"NewTask.{field}\"", StringComparison.Ordinal);
+            Assert.True(offset >= 0, $"Missing rendered field {field}.");
+            Assert.Contains("Default: Fixed strategy.", html.Substring(offset, 500), StringComparison.Ordinal);
+        }
+
+        foreach (var field in new[] { "RetryDelaySeconds", "CompensationRetryDelaySeconds" })
+        {
+            var offset = html.IndexOf($"name=\"NewTask.{field}\"", StringComparison.Ordinal);
+            Assert.True(offset >= 0, $"Missing rendered field {field}.");
+            Assert.Contains("Default: 1 second.", html.Substring(offset, 350), StringComparison.Ordinal);
+        }
+    }
+
     /// <summary>Checks the read-only notice on the rendered stage details page.</summary>
     [Theory]
     [InlineData(OrchestrationVersionStatus.PendingDeployment, "Pending deployment review")]
