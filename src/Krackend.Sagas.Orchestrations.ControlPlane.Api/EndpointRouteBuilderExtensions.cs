@@ -98,7 +98,7 @@ public static class EndpointRouteBuilderExtensions
             [FromServices] CPSecurity.ITeamApplicationService service,
             CancellationToken cancellationToken)
             => ApiEndpointResults.Created(await service.Upsert(
-                command with { TeamId = string.IsNullOrWhiteSpace(command.TeamId) ? teamId : command.TeamId, Actor = NormalizeActor(command.Actor, user) },
+                command with { TeamId = teamId, Actor = NormalizeActor(command.Actor, user) },
                 cancellationToken)));
 
         manageGroup.MapPost("/security/teams/{teamId}/status", async (
@@ -200,7 +200,7 @@ public static class EndpointRouteBuilderExtensions
             [FromServices] CPDesign.IMetadataDescriptorApplicationService service,
             CancellationToken cancellationToken)
             => ApiEndpointResults.Created(await service.Upsert(
-                command with { Id = string.IsNullOrWhiteSpace(command.Id) ? metadataDescriptorId : command.Id },
+                command with { Id = metadataDescriptorId },
                 cancellationToken)));
 
         writeGroup.MapDelete("/design/metadata/{metadataDescriptorId}", async (
@@ -240,7 +240,7 @@ public static class EndpointRouteBuilderExtensions
             [FromServices] CPDesign.IOrchestrationApplicationService service,
             CancellationToken cancellationToken)
             => ApiEndpointResults.Ok(await service.Update(
-                command with { Id = string.IsNullOrWhiteSpace(command.Id) ? orchestrationId : command.Id, UpdatedBy = NormalizeActor(command.UpdatedBy, user) },
+                command with { Id = orchestrationId, UpdatedBy = NormalizeActor(command.UpdatedBy, user) },
                 cancellationToken)));
 
         writeGroup.MapPost("/design/orchestrations/{orchestrationId}/activate", async (
@@ -276,7 +276,7 @@ public static class EndpointRouteBuilderExtensions
             [FromServices] CPDesign.IOrchestrationVersionApplicationService service,
             CancellationToken cancellationToken)
             => ApiEndpointResults.Created(await service.Create(
-                command with { OrchestrationDefinitionId = string.IsNullOrWhiteSpace(command.OrchestrationDefinitionId) ? orchestrationId : command.OrchestrationDefinitionId, CreatedBy = NormalizeActor(command.CreatedBy, user) },
+                command with { OrchestrationDefinitionId = orchestrationId, CreatedBy = NormalizeActor(command.CreatedBy, user) },
                 cancellationToken)));
 
         readGroup.MapGet("/design/versions/{versionId}", async (
@@ -292,7 +292,7 @@ public static class EndpointRouteBuilderExtensions
             [FromServices] CPDesign.IOrchestrationVersionApplicationService service,
             CancellationToken cancellationToken)
             => ApiEndpointResults.Ok(await service.Update(
-                command with { Id = string.IsNullOrWhiteSpace(command.Id) ? versionId : command.Id, UpdatedBy = NormalizeActor(command.UpdatedBy, user) },
+                command with { Id = versionId, UpdatedBy = NormalizeActor(command.UpdatedBy, user) },
                 cancellationToken)));
 
         MapVersionActions(group, options);
@@ -334,11 +334,11 @@ public static class EndpointRouteBuilderExtensions
         readGroup.MapGet("/design/versions/{versionId}/stages", async (string versionId, [FromServices] CPDesign.IStageApplicationService service, CancellationToken cancellationToken)
             => Results.Ok(await service.GetAll(new CPDesign.GetStageDefinitionsQuery(versionId), cancellationToken)));
         writeGroup.MapPost("/design/versions/{versionId}/stages", async (string versionId, CPDesign.CreateStageDefinitionCommand command, [FromServices] CPDesign.IStageApplicationService service, CancellationToken cancellationToken)
-            => ApiEndpointResults.Created(await service.Create(command with { OrchestrationVersionId = string.IsNullOrWhiteSpace(command.OrchestrationVersionId) ? versionId : command.OrchestrationVersionId }, cancellationToken)));
+            => ApiEndpointResults.Created(await service.Create(command with { OrchestrationVersionId = versionId }, cancellationToken)));
         readGroup.MapGet("/design/stages/{stageId}", async (string stageId, [FromServices] CPDesign.IStageApplicationService service, CancellationToken cancellationToken)
             => Results.Ok(await service.GetById(new CPDesign.GetStageDefinitionByIdQuery(stageId), cancellationToken)));
         writeGroup.MapPut("/design/stages/{stageId}", async (string stageId, CPDesign.UpdateStageDefinitionCommand command, [FromServices] CPDesign.IStageApplicationService service, CancellationToken cancellationToken)
-            => ApiEndpointResults.Ok(await service.Update(command with { Id = string.IsNullOrWhiteSpace(command.Id) ? stageId : command.Id }, cancellationToken)));
+            => ApiEndpointResults.Ok(await service.Update(command with { Id = stageId }, cancellationToken)));
         writeGroup.MapPost("/design/stages/{stageId}/enable", async (string stageId, [FromServices] CPDesign.IStageApplicationService service, CancellationToken cancellationToken)
             => ApiEndpointResults.Ok(await service.Enable(new CPDesign.EnableStageDefinitionCommand(stageId), cancellationToken)));
         writeGroup.MapPost("/design/stages/{stageId}/disable", async (string stageId, [FromServices] CPDesign.IStageApplicationService service, CancellationToken cancellationToken)
@@ -355,11 +355,11 @@ public static class EndpointRouteBuilderExtensions
         readGroup.MapGet("/design/versions/{versionId}/triggers", async (string versionId, [FromServices] CPDesign.ITriggerBindingApplicationService service, CancellationToken cancellationToken)
             => Results.Ok(await service.GetAll(new CPDesign.GetTriggerBindingsQuery(versionId), cancellationToken)));
         writeGroup.MapPost("/design/versions/{versionId}/triggers", async (string versionId, CPDesign.CreateTriggerBindingCommand command, [FromServices] CPDesign.ITriggerBindingApplicationService service, CancellationToken cancellationToken)
-            => ApiEndpointResults.Created(await service.Create(command with { OrchestrationVersionId = string.IsNullOrWhiteSpace(command.OrchestrationVersionId) ? versionId : command.OrchestrationVersionId }, cancellationToken)));
+            => ApiEndpointResults.Created(await service.Create(command with { OrchestrationVersionId = versionId }, cancellationToken)));
         readGroup.MapGet("/design/triggers/{triggerId}", async (string triggerId, [FromServices] CPDesign.ITriggerBindingApplicationService service, CancellationToken cancellationToken)
             => Results.Ok(await service.GetById(new CPDesign.GetTriggerBindingByIdQuery(triggerId), cancellationToken)));
         writeGroup.MapPut("/design/triggers/{triggerId}", async (string triggerId, CPDesign.UpdateTriggerBindingCommand command, [FromServices] CPDesign.ITriggerBindingApplicationService service, CancellationToken cancellationToken)
-            => ApiEndpointResults.Ok(await service.Update(command with { Id = string.IsNullOrWhiteSpace(command.Id) ? triggerId : command.Id }, cancellationToken)));
+            => ApiEndpointResults.Ok(await service.Update(command with { Id = triggerId }, cancellationToken)));
         writeGroup.MapPost("/design/triggers/{triggerId}/enable", async (string triggerId, [FromServices] CPDesign.ITriggerBindingApplicationService service, CancellationToken cancellationToken)
             => ApiEndpointResults.Ok(await service.Enable(new CPDesign.EnableTriggerBindingCommand(triggerId), cancellationToken)));
         writeGroup.MapPost("/design/triggers/{triggerId}/disable", async (string triggerId, [FromServices] CPDesign.ITriggerBindingApplicationService service, CancellationToken cancellationToken)
@@ -376,11 +376,11 @@ public static class EndpointRouteBuilderExtensions
         readGroup.MapGet("/design/stages/{stageId}/tasks", async (string stageId, [FromServices] CPDesign.ITaskApplicationService service, CancellationToken cancellationToken)
             => Results.Ok(await service.GetAll(new CPDesign.GetTaskDefinitionsQuery(stageId), cancellationToken)));
         writeGroup.MapPost("/design/stages/{stageId}/tasks", async (string stageId, CPDesign.CreateTaskDefinitionCommand command, [FromServices] CPDesign.ITaskApplicationService service, CancellationToken cancellationToken)
-            => ApiEndpointResults.Created(await service.Create(command with { StageDefinitionId = string.IsNullOrWhiteSpace(command.StageDefinitionId) ? stageId : command.StageDefinitionId }, cancellationToken)));
+            => ApiEndpointResults.Created(await service.Create(command with { StageDefinitionId = stageId }, cancellationToken)));
         readGroup.MapGet("/design/tasks/{taskId}", async (string taskId, [FromServices] CPDesign.ITaskApplicationService service, CancellationToken cancellationToken)
             => Results.Ok(await service.GetById(new CPDesign.GetTaskDefinitionByIdQuery(taskId), cancellationToken)));
         writeGroup.MapPut("/design/tasks/{taskId}", async (string taskId, CPDesign.UpdateTaskDefinitionCommand command, [FromServices] CPDesign.ITaskApplicationService service, CancellationToken cancellationToken)
-            => ApiEndpointResults.Ok(await service.Update(command with { Id = string.IsNullOrWhiteSpace(command.Id) ? taskId : command.Id }, cancellationToken)));
+            => ApiEndpointResults.Ok(await service.Update(command with { Id = taskId }, cancellationToken)));
         writeGroup.MapPost("/design/tasks/{taskId}/enable", async (string taskId, [FromServices] CPDesign.ITaskApplicationService service, CancellationToken cancellationToken)
             => ApiEndpointResults.Ok(await service.Enable(new CPDesign.EnableTaskDefinitionCommand(taskId), cancellationToken)));
         writeGroup.MapPost("/design/tasks/{taskId}/disable", async (string taskId, [FromServices] CPDesign.ITaskApplicationService service, CancellationToken cancellationToken)
