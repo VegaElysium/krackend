@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using Krackend.Sagas.Orchestrations.ControlPlane.Auditing;
 using CPDesign = Krackend.Sagas.Orchestrations.ControlPlane.Application.Design;
 using DesignPagedSettings = Krackend.Sagas.Orchestrations.ControlPlane.Application.Design.ApplicationPagedSettings;
 using CPDistribution = Krackend.Sagas.Orchestrations.ControlPlane.Application.Distribution;
@@ -45,6 +46,8 @@ public static class EndpointRouteBuilderExtensions
             catch (BadHttpRequestException exception) when (exception.StatusCode == StatusCodes.Status403Forbidden)
             { return Results.StatusCode(StatusCodes.Status403Forbidden); }
         });
+        var auditFilter = new ControlPlaneOperationAuditFilter();
+        group.AddEndpointFilter(auditFilter.InvokeAsync);
 
         if (!string.IsNullOrWhiteSpace(options.AuthorizationPolicy))
         {
@@ -52,6 +55,11 @@ public static class EndpointRouteBuilderExtensions
         }
 
         group.MapGet("/health", () => Results.Ok(new { status = "Healthy" }));
+        var auditGroup = RequireConnectionPolicy(group.MapGroup(string.Empty), options.Authorization.SecurityManagePolicy);
+        auditGroup.MapGet("/audit/operations", async (int take, [FromServices] IOperationAuditStore store, CancellationToken cancellationToken)
+            => Results.Ok(await store.ReadRecentAsync(take <= 0 ? 25 : take, cancellationToken)));
+        auditGroup.MapGet("/audit/operations/verify", async ([FromServices] IOperationAuditStore store, CancellationToken cancellationToken)
+            => Results.Ok(new { valid = await store.VerifyChainAsync(cancellationToken) }));
         MapSecurity(group, options);
         MapDesign(group, options);
         MapDistribution(group, options);
@@ -475,7 +483,7 @@ public static class EndpointRouteBuilderExtensions
     private static string NormalizeActor(ActorRequest request, ClaimsPrincipal user)
         => NormalizeActor(request?.Actor, user);
 
-    private static string NormalizeActor(string submittedActor, ClaimsPrincipal user, string anonymousFallback = "api")
+    internal static string NormalizeActor(string submittedActor, ClaimsPrincipal user, string anonymousFallback = "api")
     {
         var identity = user?.Identities.FirstOrDefault(candidate => candidate.IsAuthenticated);
         if (identity is null)

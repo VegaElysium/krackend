@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Options;
 using Krackend.Sagas.Orchestrations.Abstractions.Primitives;
 using Krackend.Sagas.Orchestrations.ControlPlane.Storage.EntityFramework;
+using Krackend.Sagas.Orchestrations.ControlPlane.Storage.EntityFramework.Auditing;
 using Krackend.Sagas.Orchestrations.ControlPlane.Storage.EntityFramework.Design.Configurations;
 using Krackend.Sagas.Orchestrations.ControlPlane.Storage.EntityFramework.Design.Entities;
 using Krackend.Sagas.Orchestrations.ControlPlane.Storage.EntityFramework.Design.JsonModels;
@@ -185,6 +186,10 @@ public sealed class ControlPlaneDbContext : DbContext
     /// </summary>
     public DbSet<ControlPlaneDataProtectionKeyEntity> DataProtectionKeys => Set<ControlPlaneDataProtectionKeyEntity>();
 
+    internal DbSet<OperationAuditEntity> OperationAuditEvents => Set<OperationAuditEntity>();
+
+    internal DbSet<OperationAuditChainHeadEntity> OperationAuditChainHead => Set<OperationAuditChainHeadEntity>();
+
     /// <summary>
     /// Saves all pending changes after normalizing polymorphic JSON discriminators.
     /// </summary>
@@ -251,6 +256,7 @@ public sealed class ControlPlaneDbContext : DbContext
         modelBuilder.ApplyConfiguration(new TeamEntityConfiguration());
         modelBuilder.ApplyConfiguration(new TeamMemberEntityConfiguration());
         ConfigureDataProtectionKeys(modelBuilder);
+        ConfigureOperationAudit(modelBuilder);
 
         ApplySchema(modelBuilder, ".Design.", "Design");
         ApplySchema(modelBuilder, ".Distribution.", "Distribution");
@@ -269,6 +275,25 @@ public sealed class ControlPlaneDbContext : DbContext
         builder.Property(x => x.Xml).IsRequired();
     }
 
+    private static void ConfigureOperationAudit(ModelBuilder modelBuilder)
+    {
+        var events = modelBuilder.Entity<OperationAuditEntity>();
+        events.ToTable("OperationAuditEvents", "Security");
+        events.HasKey(x => x.Sequence);
+        events.Property(x => x.Sequence).ValueGeneratedNever();
+        events.Property(x => x.Payload).IsRequired();
+        events.Property(x => x.PreviousHash).HasMaxLength(64).IsRequired();
+        events.Property(x => x.Hash).HasMaxLength(64).IsRequired();
+
+        var head = modelBuilder.Entity<OperationAuditChainHeadEntity>();
+        head.ToTable("OperationAuditChainHead", "Security");
+        head.HasKey(x => x.Id);
+        head.Property(x => x.Id).ValueGeneratedNever();
+        head.Property(x => x.Sequence).IsConcurrencyToken();
+        head.Property(x => x.Hash).HasMaxLength(64).IsRequired();
+        head.HasData(new OperationAuditChainHeadEntity { Id = 1, Sequence = 0, Hash = new string('0', 64) });
+    }
+
     private static void ApplySchema(ModelBuilder modelBuilder, string namespaceSegment, string schema)
     {
         foreach (var entityType in modelBuilder.Model.GetEntityTypes())
@@ -282,6 +307,12 @@ public sealed class ControlPlaneDbContext : DbContext
 
     private void PrepareChanges()
     {
+        if (ChangeTracker.Entries<OperationAuditEntity>()
+            .Any(entry => entry.State is EntityState.Modified or EntityState.Deleted))
+        {
+            throw new InvalidOperationException("Operation audit events are append-only.");
+        }
+
         var trackedStages = ChangeTracker.Entries<StageDefinitionEntity>()
             .Where(entry => entry.State is EntityState.Added or EntityState.Modified)
             .Select(entry => entry.Entity);

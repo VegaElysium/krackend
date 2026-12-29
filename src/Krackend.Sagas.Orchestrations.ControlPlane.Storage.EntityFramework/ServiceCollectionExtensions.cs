@@ -8,10 +8,12 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
 using Microsoft.AspNetCore.DataProtection.KeyManagement;
 using Krackend.Sagas.Orchestrations.ControlPlane.Design.Storage;
+using Krackend.Sagas.Orchestrations.ControlPlane.Auditing;
 using Krackend.Sagas.Orchestrations.ControlPlane.Distribution.Storage;
 using Krackend.Sagas.Orchestrations.ControlPlane.Security.Storage;
 using Krackend.Sagas.Orchestrations.ControlPlane.Storage;
 using Krackend.Sagas.Orchestrations.ControlPlane.Storage.EntityFramework.Design.Repositories;
+using Krackend.Sagas.Orchestrations.ControlPlane.Storage.EntityFramework.Auditing;
 using Krackend.Sagas.Orchestrations.ControlPlane.Storage.EntityFramework.Distribution.Repositories;
 using Krackend.Sagas.Orchestrations.ControlPlane.Storage.EntityFramework.Infrastructure;
 using Krackend.Sagas.Orchestrations.ControlPlane.Storage.EntityFramework.Security.Repositories;
@@ -70,6 +72,7 @@ public static class ServiceCollectionExtensions
         storageOptions.ConfigureDataProtection?.Invoke(dataProtection);
 
         services.TryAddScoped<IControlPlaneUnitOfWork, EntityFrameworkControlPlaneUnitOfWork>();
+        services.TryAddScoped<IOperationAuditStore, EntityFrameworkOperationAuditStore>();
         services.TryAddSingleton<ISieveProcessor, SieveProcessor>();
 
         services.AddScoped<IDomainRepository, DomainRepository>();

@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using Krackend.Sagas.Orchestrations.ControlPlane.Api;
+using Krackend.Sagas.Orchestrations.ControlPlane.Auditing;
 using CPDesign = Krackend.Sagas.Orchestrations.ControlPlane.Application.Design;
 using CPDistribution = Krackend.Sagas.Orchestrations.ControlPlane.Application.Distribution;
 using CPSecurity = Krackend.Sagas.Orchestrations.ControlPlane.Application.Security;
@@ -21,6 +22,39 @@ namespace Krackend.Sagas.Orchestrations.Tests.Security;
 /// <summary>Verifies audit identities at the actual Control Plane HTTP boundary before service effects.</summary>
 public sealed class ControlPlaneApiActorTests
 {
+    [Fact]
+    public async Task AuthenticatedReleaseCreatesAnOperationAuditEvent()
+    {
+        var store = Substitute.For<IOperationAuditStore>();
+        await using var host = await BuildHostAsync(
+            new ClaimsPrincipal(new ClaimsIdentity([new Claim("oid", "signed-in-user")], "test")), auditStore: store);
+
+        using var response = await SendAsync(host.App, "release");
+
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        var call = Assert.Single(store.ReceivedCalls().Where(x => x.GetMethodInfo().Name == nameof(IOperationAuditStore.AppendAsync)));
+        var record = Assert.IsType<OperationAuditEvent>(call.GetArguments()[0]);
+        Assert.Equal("signed-in-user", record.Actor);
+        Assert.Equal("release", record.Action);
+        Assert.Equal("artifact", record.ArtifactId);
+        Assert.Equal("succeeded", record.Result);
+        Assert.NotEqual(Guid.Empty, record.CorrelationId);
+        Assert.Equal(record.CorrelationId.ToString("D"), response.Headers.GetValues("X-Correlation-Id").Single());
+    }
+
+    [Fact]
+    public async Task AuditedOperationsRejectAnonymousActorsBeforeMutation()
+    {
+        var store = Substitute.For<IOperationAuditStore>();
+        await using var host = await BuildHostAsync(new ClaimsPrincipal(), requireAuthentication: false, auditStore: store);
+
+        using var response = await SendAsync(host.App, "release");
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        host.AssertNoEffects();
+        Assert.Empty(store.ReceivedCalls());
+    }
+
     [Theory]
     [InlineData("release")]
     [InlineData("push")]
@@ -159,11 +193,12 @@ public sealed class ControlPlaneApiActorTests
         Assert.DoesNotContain("private-provider", await response.Content.ReadAsStringAsync());
     }
 
-    private static async Task<Host> BuildHostAsync(ClaimsPrincipal principal, bool requireAuthentication = true)
+    private static async Task<Host> BuildHostAsync(ClaimsPrincipal principal, bool requireAuthentication = true, IOperationAuditStore auditStore = null)
     {
         var builder = WebApplication.CreateBuilder();
         builder.WebHost.UseTestServer();
         builder.Services.AddSingleton(principal);
+        if (auditStore is not null) builder.Services.AddSingleton(auditStore);
         builder.Services.AddAuthentication("actor-test").AddScheme<AuthenticationSchemeOptions, PrincipalAuthenticationHandler>("actor-test", _ => { });
         builder.Services.AddAuthorization(options => options.AddPolicy("writers", policy => policy.RequireAuthenticatedUser()));
         var reviews = Substitute.For<CPDesign.IOrchestrationVersionReviewApplicationService>();
