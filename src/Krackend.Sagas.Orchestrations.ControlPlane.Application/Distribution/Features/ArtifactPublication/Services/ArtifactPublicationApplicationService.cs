@@ -2,6 +2,7 @@ using Krackend.Sagas.Orchestrations.Abstractions.Primitives;
 using Krackend.Sagas.Orchestrations.Contracts.Events;
 using Krackend.Sagas.Orchestrations.ControlPlane.Distribution.Core;
 using Krackend.Sagas.Orchestrations.ControlPlane.Distribution.Storage;
+using Krackend.Sagas.Orchestrations.ControlPlane.Application.Auditing;
 using System.Text.Json.Nodes;
 
 namespace Krackend.Sagas.Orchestrations.ControlPlane.Application.Distribution;
@@ -16,6 +17,7 @@ public sealed class ArtifactPublicationApplicationService : IArtifactPublication
     private readonly IArtifactBuilder<OrchestrationVersionArchivedEvent> _archiveBuilder;
     private readonly IEnumerable<IArtifactValidationPolicy> _policies;
     private readonly IArtifactRepository _artifactRepository;
+    private readonly ControlPlaneOperationAuditWriter _auditWriter;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="ArtifactPublicationApplicationService"/> class.
@@ -25,31 +27,72 @@ public sealed class ArtifactPublicationApplicationService : IArtifactPublication
         IArtifactBuilder<OrchestrationVersionDeprecatedEvent> deprecationBuilder,
         IArtifactBuilder<OrchestrationVersionArchivedEvent> archiveBuilder,
         IEnumerable<IArtifactValidationPolicy> policies,
-        IArtifactRepository artifactRepository)
+        IArtifactRepository artifactRepository,
+        ControlPlaneOperationAuditWriter auditWriter = null)
     {
         _deploymentBuilder = deploymentBuilder ?? throw new ArgumentNullException(nameof(deploymentBuilder));
         _deprecationBuilder = deprecationBuilder ?? throw new ArgumentNullException(nameof(deprecationBuilder));
         _archiveBuilder = archiveBuilder ?? throw new ArgumentNullException(nameof(archiveBuilder));
         _policies = policies ?? throw new ArgumentNullException(nameof(policies));
         _artifactRepository = artifactRepository ?? throw new ArgumentNullException(nameof(artifactRepository));
+        _auditWriter = auditWriter;
     }
 
     /// <inheritdoc />
-    public async Task PublishDeployment(OrchestrationVersionDeployedEvent deployment, CancellationToken cancellationToken = default)
+    public Task PublishDeployment(OrchestrationVersionDeployedEvent deployment, CancellationToken cancellationToken = default)
     {
-        await GetOrCreateArtifact(_deploymentBuilder.Build(deployment), deployment.Actor, cancellationToken);
+        ArgumentNullException.ThrowIfNull(deployment);
+        return Publish(() => _deploymentBuilder.Build(deployment), deployment.Actor, deployment.OrchestrationVersionId,
+            deployment.CorrelationId, "deploy", cancellationToken);
     }
 
     /// <inheritdoc />
-    public async Task PublishDeprecation(OrchestrationVersionDeprecatedEvent deprecation, CancellationToken cancellationToken = default)
+    public Task PublishDeprecation(OrchestrationVersionDeprecatedEvent deprecation, CancellationToken cancellationToken = default)
     {
-        await GetOrCreateArtifact(_deprecationBuilder.Build(deprecation), deprecation.Actor, cancellationToken);
+        ArgumentNullException.ThrowIfNull(deprecation);
+        return Publish(() => _deprecationBuilder.Build(deprecation), deprecation.Actor, deprecation.OrchestrationVersionId,
+            deprecation.CorrelationId, "disable", cancellationToken);
     }
 
     /// <inheritdoc />
-    public async Task PublishArchive(OrchestrationVersionArchivedEvent archive, CancellationToken cancellationToken = default)
+    public Task PublishArchive(OrchestrationVersionArchivedEvent archive, CancellationToken cancellationToken = default)
     {
-        await GetOrCreateArtifact(_archiveBuilder.Build(archive), archive.Actor, cancellationToken);
+        ArgumentNullException.ThrowIfNull(archive);
+        return Publish(() => _archiveBuilder.Build(archive), archive.Actor, archive.OrchestrationVersionId,
+            archive.CorrelationId, "retire", cancellationToken);
+    }
+
+    private async Task Publish(Func<Artifact> build, string actor, string versionId, string correlation,
+        string action, CancellationToken cancellationToken)
+    {
+        _auditWriter?.EnsureActor(actor);
+        var correlationId = Guid.TryParse(correlation, out var parsed) ? parsed : Guid.NewGuid();
+        Artifact candidate = null;
+        var produced = false;
+        try
+        {
+            if (_auditWriter is null)
+                await BuildAndAudit(cancellationToken);
+            else
+                await _auditWriter.ExecuteInTransactionAsync(BuildAndAudit, cancellationToken);
+        }
+        catch when (!produced)
+        {
+            if (_auditWriter is not null)
+                await _auditWriter.RecordAsync(actor, action, "Artifact", candidate?.Id.ToString() ?? versionId,
+                    versionId, candidate?.Id.ToString(), "failed", CancellationToken.None, correlationId);
+            throw;
+        }
+
+        async Task BuildAndAudit(CancellationToken token)
+        {
+            candidate = build();
+            var artifact = await GetOrCreateArtifact(candidate, actor, token);
+            produced = true;
+            if (_auditWriter is not null)
+                await _auditWriter.RecordAsync(actor, action, "Artifact", artifact.Id.ToString(),
+                    versionId, artifact.Id.ToString(), "succeeded", token, correlationId);
+        }
     }
 
     private async Task<Artifact> GetOrCreateArtifact(Artifact candidate, string actor, CancellationToken cancellationToken)

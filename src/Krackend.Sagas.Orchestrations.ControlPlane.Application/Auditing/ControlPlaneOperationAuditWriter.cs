@@ -41,7 +41,7 @@ public sealed class ControlPlaneOperationAuditWriter
             return;
 
         await _store.AppendAsync(new OperationAuditEvent(actor, action, resourceType, resourceId,
-            beforeReference ?? (action == "release" ? null : resourceId),
+            beforeReference ?? (action == "release" || resourceType == "Artifact" ? null : resourceId),
             afterReference ?? (result == "succeeded" ? resourceId : null),
             versionId, artifactId, result, correlationId ?? Guid.NewGuid(), DateTime.UtcNow), cancellationToken);
     }

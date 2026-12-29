@@ -2,6 +2,8 @@ using System.Text.Json;
 using Krackend.Sagas.Orchestrations.Abstractions.Primitives;
 using Krackend.Sagas.Orchestrations.Contracts.Events;
 using Krackend.Sagas.Orchestrations.ControlPlane.Application.Distribution;
+using Krackend.Sagas.Orchestrations.ControlPlane.Application.Auditing;
+using Krackend.Sagas.Orchestrations.ControlPlane.Auditing;
 using Krackend.Sagas.Orchestrations.ControlPlane.Design.Storage;
 using Krackend.Sagas.Orchestrations.ControlPlane.Distribution.Core;
 using Krackend.Sagas.Orchestrations.ControlPlane.Distribution.Storage;
@@ -11,6 +13,60 @@ namespace Krackend.Sagas.Orchestrations.Tests.Distribution;
 
 public sealed class ArtifactPublicationApplicationServiceTests
 {
+    [Theory]
+    [InlineData("deploy")]
+    [InlineData("disable")]
+    [InlineData("retire")]
+    public async Task DirectLifecyclePublicationRecordsTheArtifactAndActor(string action)
+    {
+        var repository = new RecordingArtifactRepository();
+        var store = Substitute.For<IOperationAuditStore>();
+        var service = CreateService(repository, new ControlPlaneOperationAuditWriter(store));
+
+        string versionId;
+        if (action == "deploy")
+        {
+            var integrationEvent = DeploymentEvent();
+            versionId = integrationEvent.OrchestrationVersionId;
+            await service.PublishDeployment(integrationEvent);
+        }
+        else if (action == "disable")
+        {
+            var integrationEvent = DeprecationEvent();
+            versionId = integrationEvent.OrchestrationVersionId;
+            await service.PublishDeprecation(integrationEvent);
+        }
+        else
+        {
+            var integrationEvent = ArchiveEvent();
+            versionId = integrationEvent.OrchestrationVersionId;
+            await service.PublishArchive(integrationEvent);
+        }
+
+        var artifact = Assert.Single(repository.CreatedArtifacts);
+        var call = Assert.Single(store.ReceivedCalls());
+        var auditEvent = Assert.IsType<OperationAuditEvent>(call.GetArguments()[0]);
+        Assert.Equal("tester", auditEvent.Actor);
+        Assert.Equal(action, auditEvent.Action);
+        Assert.Equal(versionId, auditEvent.VersionId);
+        Assert.Equal(artifact.Id.ToString(), auditEvent.ArtifactId);
+        Assert.Null(auditEvent.BeforeReference);
+    }
+
+    [Fact]
+    public async Task DirectLifecyclePublicationRejectsPlaceholderBeforeCreatingArtifact()
+    {
+        var repository = new RecordingArtifactRepository();
+        var store = Substitute.For<IOperationAuditStore>();
+        var service = CreateService(repository, new ControlPlaneOperationAuditWriter(store));
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => service.PublishDeployment(
+            DeploymentEvent() with { Actor = "web-ui" }));
+
+        Assert.Empty(repository.CreatedArtifacts);
+        Assert.Empty(store.ReceivedCalls());
+    }
+
     [Fact]
     public async Task EventActorIsAuthoritativeWhileCustomBuilderMetadataIsPreserved()
     {
@@ -176,7 +232,8 @@ public sealed class ArtifactPublicationApplicationServiceTests
         Assert.Throws<ArgumentNullException>(() => new ArchivedArtifactBuilder(factory).Build(null!));
     }
 
-    private static ArtifactPublicationApplicationService CreateService(IArtifactRepository repository)
+    private static ArtifactPublicationApplicationService CreateService(IArtifactRepository repository,
+        ControlPlaneOperationAuditWriter? auditWriter = null)
     {
         var factory = new ArtifactFactory();
         return new ArtifactPublicationApplicationService(
@@ -184,7 +241,8 @@ public sealed class ArtifactPublicationApplicationServiceTests
             new DeprecatedArtifactBuilder(factory),
             new ArchivedArtifactBuilder(factory),
             [new JsonArtifactValidationPolicy()],
-            repository);
+            repository,
+            auditWriter);
     }
 
     private static OrchestrationVersionDeployedEvent DeploymentEvent(
