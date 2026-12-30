@@ -520,7 +520,7 @@ internal sealed class TaskDispatchRepository : RuntimeRepositoryBase, ITaskDispa
         {
             var hotTask = await TryReadHotTask(dispatchId, cancellationToken);
             if (hotTask is not null && EmbeddedTaskTransportState.TryReadDispatch(hotTask, out var hotDispatch))
-                return hotDispatch;
+                return await ReadPublicationReceipt(hotDispatch, cancellationToken);
         }
         // Added/modified dispatches are part of the current activation and must stay
         // visible before its final commit. An unchanged tracked entity, however, can

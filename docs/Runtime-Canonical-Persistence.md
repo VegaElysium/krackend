@@ -32,6 +32,9 @@ established durable journal boundary outside a lease. Canonical point/batch/call
 reads also consult acknowledged hot-state records while SQL projection is pending.
 Publication confirmation orders its complete task/attempt/dispatch update with a
 fenced graph lease and atomic journal commit outside an existing activation lease.
+Publication receipts also apply to legacy tasks cached before confirmation, so
+point, attempt, batch and execution reads agree without materializing new transport
+rows during a read.
 
 Before enabling the upgraded runtime against an existing store, perform the
 bounded transport migration while all writers/recovery/dispatchers are quiesced:

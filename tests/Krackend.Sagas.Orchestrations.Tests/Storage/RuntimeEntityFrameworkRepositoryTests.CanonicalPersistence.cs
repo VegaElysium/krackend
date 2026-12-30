@@ -504,7 +504,52 @@ public sealed partial class RuntimeEntityFrameworkRepositoryTests
             instance.Id, 1, Arg.Any<CancellationToken>());
     }
 
-    private static (IRuntimeHotStateStore Store, OrchestrationInstance Instance, TaskDispatch Dispatch) CreateReceiptCapableHotDispatch()
+    /// <summary>Legacy task cache reads project a receipt recorded after the task was cached.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CachedLegacyPublicationReceiptIsVisibleAcrossDispatchReaders(bool compressed)
+    {
+        var (hot, _, dispatch) = CreateReceiptCapableHotDispatch(embeddedLegacy: true, compressed: compressed);
+        await using var provider = CreateProvider(hotState: hot);
+        using var readScope = provider.CreateScope();
+        var services = readScope.ServiceProvider;
+        var db = services.GetRequiredService<RuntimeDbContext>();
+        var task = await services.GetRequiredService<ITaskExecutionRepository>().GetById(dispatch.Id);
+        db.TaskExecutions.Add(task);
+        await db.SaveChangesAsync();
+        Assert.True(task.Metadata.ContainsKey("Runtime.Transport.Current"));
+        Assert.Null(dispatch.SentOnUtc);
+        Assert.Empty(await db.TaskDispatches.ToArrayAsync());
+        Assert.Null(await hot.TryReadAsync(typeof(TaskDispatch).FullName!, dispatch.Id.ToString()));
+
+        var publishedOnUtc = new DateTime(2026, 1, 2, 3, 4, 5, DateTimeKind.Utc);
+        using (var writeScope = provider.CreateScope())
+        {
+            var writer = writeScope.ServiceProvider.GetRequiredService<ITaskDispatchRepository>();
+            await ((ITaskDispatchPublicationReceiptRepository)writer).RecordPublicationReceipt(dispatch.Id, publishedOnUtc);
+        }
+        Assert.Equal(publishedOnUtc,
+            await ((IRuntimeHotStateDispatchReceiptStore)hot).TryReadDispatchPublicationAsync(dispatch.Id));
+
+        var reader = services.GetRequiredService<ITaskDispatchRepository>();
+        var point = await reader.GetById(dispatch.Id);
+        var byAttempt = await reader.GetByAttemptId(dispatch.TaskExecutionAttemptId);
+        var batch = (ITaskDispatchBatchReader)reader;
+        var byIds = Assert.Single(await batch.GetByIds([dispatch.Id]));
+        var byAttempts = Assert.Single(await batch.GetByAttemptIds([dispatch.TaskExecutionAttemptId]));
+        var execution = await ((ITaskDispatchExecutionStateReader)reader).GetExecutionState(dispatch.Id);
+
+        Assert.Equal(publishedOnUtc, byIds.SentOnUtc);
+        Assert.Equal(publishedOnUtc, execution.Dispatch.SentOnUtc);
+        Assert.Equal(new DateTime?[] { publishedOnUtc, publishedOnUtc, publishedOnUtc },
+            new[] { point.SentOnUtc, byAttempt.SentOnUtc, byAttempts.SentOnUtc });
+        Assert.Equal("QueuePending", point.DispatchStatus);
+        Assert.Empty(await db.TaskDispatches.ToArrayAsync());
+    }
+
+    private static (IRuntimeHotStateStore Store, OrchestrationInstance Instance, TaskDispatch Dispatch) CreateReceiptCapableHotDispatch(
+        bool embeddedLegacy = false, bool compressed = false)
     {
         var instance = Instance(Id.New(), OrchestrationInstanceStatus.Running, DateTime.UtcNow);
         var stage = new StageExecution
@@ -519,17 +564,19 @@ public sealed partial class RuntimeEntityFrameworkRepositoryTests
         };
         var attempt = new TaskExecutionAttempt
         {
-            Id = Id.New(), TaskExecutionId = task.Id, AttemptNumber = 1, Status = TaskExecutionStatus.Running
+            Id = embeddedLegacy ? task.Id : Id.New(), TaskExecutionId = task.Id, AttemptNumber = 1, Status = TaskExecutionStatus.Running
         };
         var dispatch = new TaskDispatch
         {
-            Id = Id.New(), TaskExecutionAttemptId = attempt.Id, DispatchType = "Messaging",
+            Id = embeddedLegacy ? task.Id : Id.New(), TaskExecutionAttemptId = attempt.Id, DispatchType = "Messaging",
             Destination = "hot.route", DispatchStatus = "QueuePending", CallbackReceiptId = "callback-receipt",
             CallbackPending = true
         };
         attempt.DispatchId = dispatch.Id;
-        var records = new[] { HotRecord(instance, instance.Id), HotRecord(stage, instance.Id), HotRecord(task, instance.Id),
-            HotRecord(attempt, instance.Id), HotRecord(dispatch, instance.Id) }
+        if (embeddedLegacy) StoreLegacyTransport(task, attempt, dispatch, compressed);
+        var entities = embeddedLegacy ? new object[] { instance, stage, task }
+            : new object[] { instance, stage, task, attempt, dispatch };
+        var records = entities.Select(entity => HotRecord(entity, instance.Id))
             .ToDictionary(record => (record.EntityType, record.EntityId));
         var hot = Substitute.For<IRuntimeHotStateStore, IRuntimeHotStateDispatchReceiptStore, IRuntimeHotStateOptimisticGraphStore>();
         hot.IsEnabled.Returns(true);
@@ -539,7 +586,7 @@ public sealed partial class RuntimeEntityFrameworkRepositoryTests
             .Returns(call => Task.FromResult<IReadOnlyCollection<RuntimeHotStateRecord>>(records.Values
                 .Where(record => record.EntityType == call.ArgAt<string>(0)).ToArray()));
         hot.TryReadByIndexAsync(typeof(TaskDispatch).FullName!, "attempt", attempt.Id.ToString(), Arg.Any<CancellationToken>())
-            .Returns(_ => Task.FromResult<RuntimeHotStateRecord?>(records[(typeof(TaskDispatch).FullName!, dispatch.Id.ToString())]));
+            .Returns(_ => Task.FromResult(records.GetValueOrDefault((typeof(TaskDispatch).FullName!, dispatch.Id.ToString()))));
         long version = 1;
         var fences = (IRuntimeHotStateOptimisticGraphStore)hot;
         fences.ReadGraphFenceAsync(instance.Id, Arg.Any<CancellationToken>())
