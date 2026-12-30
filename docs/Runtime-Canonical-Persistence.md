@@ -88,7 +88,7 @@ retain the dependency lock. Extend/compare on the QA-approved standalone runtime
 host before presenting the UAT benchmark cohort. No threshold is invented here.
 
 ```powershell
-dotnet run --project tools/Krackend.Runtime.PersistenceBenchmarks -c Release --no-build -- '<fresh-evidence.json>' 100 '<full-source-sha>'
+dotnet run --project tools/Krackend.Runtime.PersistenceBenchmarks -c Release -f net10.0 --no-build -- '<fresh-evidence.json>' 100 '<full-source-sha>'
 ```
 
 The benchmark pins SQLitePCLRaw bundle 3.0.5 to avoid the older native SQLite
